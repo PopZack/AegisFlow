@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AegisFlow｜个人电脑 AI 管家项目方案</title>
+<style>
+:root{--bg:#f3f6f8;--paper:#fff;--ink:#17232d;--muted:#647482;--line:#dce4e9;--teal:#087f75;--soft:#e6f4f1;--amber:#9a620d;--warn:#fff4df;--red:#a83232;--danger:#fff0ef;--navy:#132b38}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 "Segoe UI","Microsoft YaHei",sans-serif}
+header{background:linear-gradient(125deg,#112633,#15545a 75%,#087f75);color:white;padding:54px max(22px,calc((100% - 1180px)/2)) 42px}
+.kicker{font:700 11px monospace;letter-spacing:.18em;color:#9be0d5}h1{font-size:clamp(34px,5vw,54px);line-height:1.12;margin:14px 0}header p{max-width:820px;color:#d8e9e9;font-size:17px}.pills{display:flex;gap:8px;flex-wrap:wrap}.pill{border:1px solid #ffffff55;border-radius:30px;padding:4px 10px;font-size:12px;color:#e5f5f3}
+.wrap{max-width:1180px;margin:26px auto 60px;padding:0 20px;display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px}
+nav{position:sticky;top:16px;align-self:start;background:white;border:1px solid var(--line);border-radius:10px;padding:15px;max-height:calc(100vh - 32px);overflow:auto}nav b{display:block;color:var(--muted);font-size:11px;letter-spacing:.12em;margin-bottom:8px}nav a{display:block;padding:5px 8px;border-radius:5px;color:#425461;font-size:13px;text-decoration:none}nav a:hover{background:var(--soft);color:var(--teal)}
+main{min-width:0}.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:25px 29px;margin-bottom:16px;box-shadow:0 7px 24px #19384a0b}.hero{border-top:4px solid var(--teal)}
+h2{font-size:25px;line-height:1.3;margin:0 0 15px}h3{font-size:18px;margin:24px 0 8px}h4{font-size:15px;margin:17px 0 6px}p{margin:8px 0 13px}ul,ol{padding-left:23px;margin:8px 0 15px}li{margin:5px 0}.lead{font-size:17px;color:#405360}.muted{color:var(--muted);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}.tile{border:1px solid var(--line);border-radius:8px;padding:14px;background:#fcfdfd}.tile strong{display:block}.tile p{font-size:13px;color:var(--muted);margin:3px 0 0}
+.note{padding:13px 15px;border-left:4px solid var(--teal);background:var(--soft);border-radius:6px;margin:15px 0}.note.warn{border-color:var(--amber);background:var(--warn)}.note.danger{border-color:var(--red);background:var(--danger)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:12px 0 17px}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#f1f5f7;color:#435360;font-size:12px}
+pre{white-space:pre;overflow:auto;background:#111d26;color:#dce8ed;border-radius:8px;padding:16px;font:12px/1.65 Consolas,monospace}
+code{background:#eef2f4;padding:2px 5px;border-radius:4px;font: .9em Consolas,monospace}
+.flow{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:13px 0}.flow span{background:#f7fafb;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:13px}.flow i{font-style:normal;color:var(--teal);font-weight:bold}
+.tag{display:inline-block;background:var(--soft);color:var(--teal);padding:1px 7px;border-radius:4px;font-size:11px;font-weight:700}.tag.warn{background:var(--warn);color:var(--amber)}.tag.red{background:var(--danger);color:var(--red)}
+.phase{border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:11px 0}.phase h3{margin:0 0 5px}.goal{font-size:13px;color:var(--teal);font-weight:600}
+footer{max-width:1180px;margin:0 auto 40px;padding:0 20px;color:var(--muted);font-size:12px}
+@media(max-width:850px){.wrap{display:block;margin-top:14px}nav{position:static;max-height:none;margin-bottom:14px;display:grid;grid-template-columns:repeat(2,1fr)}nav b{grid-column:1/-1}.grid{grid-template-columns:1fr}.card{padding:20px 17px}header{padding:38px 22px}}
+@media print{body{background:white}.wrap{display:block}.wrap nav{display:none}.card{box-shadow:none;break-inside:avoid}header{padding:25px}}
+</style></head><body>
+<header><div class="kicker">PROJECT BLUEPRINT · LOCAL-FIRST AGENT</div><h1>AegisFlow<br>个人电脑 AI 管家</h1>
+<p>Personal AI System Administrator：运行在自己 Windows 电脑上的任务型 Agent。它能调查系统与开发环境故障，基于证据分析根因，在权限和人工审批约束下执行受控修复，并验证结果。</p>
+<div class="pills"><span class="pill">本地开发 · PyCharm</span><span class="pill">Python + FastAPI</span><span class="pill">LangGraph</span><span class="pill">V1–V8 渐进式实现</span><span class="pill">只读优先 · 默认安全</span></div></header>
+<div class="wrap"><nav><b>方案导航</b>
+<a href="#s1">01 项目定位</a><a href="#s2">02 业务范围</a><a href="#s3">03 使用流程</a><a href="#s4">04 总体架构</a><a href="#s5">05 后端分层</a><a href="#s6">06 Agent 与 LangGraph</a><a href="#s7">07 Runtime / Harness</a><a href="#s8">08 Tools / MCP / Skill</a><a href="#s9">09 Prompt / Context</a><a href="#s10">10 RAG / Memory</a><a href="#s11">11 流式交互</a><a href="#s12">12 数据模型</a><a href="#s13">13 评测与观测</a><a href="#s14">14 成本优化</a><a href="#s15">15 V1–V8 路线</a><a href="#s16">16 目录结构</a><a href="#s17">17 验收与安全</a></nav>
+<main>
+<section class="card hero" id="s1"><h2>01｜项目定位</h2><p class="lead"><b>AegisFlow 是一个能调查并受控处置本机问题的个人电脑 AI 运维 Agent</b>，不是一个只会聊天的桌面助手。</p>
+<p>用户用自然语言提出目标，例如“电脑最近很卡，帮我找原因”。系统将目标转成任务，按计划读取本机状态、日志和开发服务信息，检索知识库，形成带证据的诊断结论。涉及修改系统状态时，先经过 Harness 权限与风险检查，再由用户审批，最后执行并验证。</p>
+<div class="grid"><div class="tile"><strong>真实环境</strong><p>读取 Windows 设备、进程、服务、端口、日志及开发环境。</p></div><div class="tile"><strong>任务闭环</strong><p>问题描述 → 证据 → 诊断 → 审批 → 修复 → 验证 → 报告。</p></div><div class="tile"><strong>Agent 技术全覆盖</strong><p>LangGraph、Agent Loop、Function Calling、MCP、Skill、RAG、Memory。</p></div><div class="tile"><strong>工程治理</strong><p>Runtime、Harness、SSE、Checkpoint、评测、Tracing、成本控制。</p></div></div>
+<div class="note"><b>项目原则：</b>能用确定性代码完成的步骤，不交给模型自由发挥；模型负责理解、规划和基于证据分析，代码负责权限、执行和安全边界。</div></section>
+
+<section class="card" id="s2"><h2>02｜业务范围与功能边界</h2><h3>首版调查场景</h3>
+<table><tr><th>领域</th><th>调查能力</th><th>工具示例</th></tr>
+<tr><td>系统性能</td><td>CPU、内存、磁盘使用率；高占用进程；剩余空间</td><td><code>get_system_metrics</code>、<code>list_processes</code>、<code>get_disk_usage</code></td></tr>
+<tr><td>进程与端口</td><td>进程详情、监听端口、端口占用关系</td><td><code>get_process_detail</code>、<code>list_listening_ports</code></td></tr>
+<tr><td>Windows 事件</td><td>指定时间范围内系统/应用错误事件</td><td><code>query_windows_events</code></td></tr>
+<tr><td>开发环境</td><td>Python 版本、虚拟环境、依赖、项目启动错误</td><td><code>inspect_python_env</code>、<code>read_project_logs</code></td></tr>
+<tr><td>本地服务</td><td>Redis、MySQL、Docker、开发服务状态与连通性</td><td><code>check_tcp_port</code>、<code>check_service_status</code>、<code>list_docker_containers</code></td></tr>
+<tr><td>网络诊断</td><td>DNS、目标连通性、本机网络只读检查</td><td><code>resolve_dns</code>、<code>ping_host</code></td></tr></table>
+<h3>后续受控处置</h3><ul><li>重启明确指定的开发服务。</li><li>停止经过确认的普通进程（排除系统关键进程）。</li><li>清理白名单临时目录，执行前展示文件清单。</li><li>清理指定 Docker 资源，先展示目标和影响。</li><li>修改项目配置文件，执行前备份，执行后展示差异。</li></ul>
+<div class="note warn"><b>明确不做：</b>不提供任意 Shell/PowerShell 执行入口；不自动删除用户文件；不自动修改注册表、防火墙、驱动、系统启动项或网络配置；不绕过 UAC；不自动执行管理员权限操作。首版只读。</div></section>
+
+<section class="card" id="s3"><h2>03｜典型使用流程</h2><p><b>用户请求：</b>“我的电脑最近很卡，帮我调查原因。如果需要关闭进程，先给我看方案，不要直接操作。”</p>
+<div class="flow"><span>用户提交任务</span><i>→</i><span>创建 Agent Run</span><i>→</i><span>制定调查计划</span><i>→</i><span>读取系统证据</span><i>→</i><span>检索知识与记忆</span><i>→</i><span>分析根因</span></div>
+<div class="flow"><span>生成处置建议</span><i>→</i><span>Harness 风险检查</span><i>→</i><span>用户审批</span><i>→</i><span>执行白名单工具</span><i>→</i><span>复查验证</span><i>→</i><span>报告复盘</span></div>
+<h3>一次任务的交付物</h3><ul><li>调查计划：每一步查什么、为什么查。</li><li>证据列表：指标、进程、日志、服务状态、时间戳和来源。</li><li>根因判断：结论、置信度、支持证据、未确认假设。</li><li>处置方案：目标、影响、风险、预期效果和回滚方式。</li><li>审批记录：批准/拒绝的操作、参数和操作者。</li><li>验证结果：修复前后指标对比及成功条件。</li></ul></section>
+
+<section class="card" id="s4"><h2>04｜总体架构</h2><pre>
+┌────────────────────────── 前端 UI ───────────────────────────┐
+│ 电脑总览 │ Agent 工作台 │ 证据报告 │ 操作审批 │ 管理/评测 │
+└───────────────────────────┬──────────────────────────────────┘
+                            │ HTTP + SSE
+┌───────────────────────────▼──────────────────────────────────┐
+│ FastAPI：Auth / Router / Schema / Task API / Approval / SSE  │
+└───────────────────────────┬──────────────────────────────────┘
+                            │
+┌───────────────────────────▼──────────────────────────────────┐
+│ Application：RunService / ApprovalService / ReportService    │
+└───────────────────────────┬──────────────────────────────────┘
+                            │
+┌───────────────────────────▼──────────────────────────────────┐
+│ Agent Platform：LangGraph / Runtime / Harness / Context      │
+│ Prompt Registry / Tool Registry / Skill / RAG / Memory       │
+└──────────────┬──────────────────────────────┬────────────────┘
+               │                              │
+┌──────────────▼──────────────┐  ┌────────────▼────────────────┐
+│ 本机工具 / MCP Server       │  │ Infrastructure              │
+│ Windows / Process / Logs    │  │ LLM / DB / Redis / Vector    │
+│ Python / Docker / Network   │  │ Tracing / File Storage       │
+└─────────────────────────────┘  └─────────────────────────────┘
+</pre><p class="muted">建议先做模块化单体，不急着拆微服务。MCP Server 可独立进程运行；首版先用本地 Python 工具适配器，边界稳定后再 MCP 化。</p></section>
+
+<section class="card" id="s5"><h2>05｜后端分层与职责</h2>
+<table><tr><th>层</th><th>职责</th><th>典型模块</th><th>边界</th></tr>
+<tr><td>API / Router</td><td>HTTP 入参校验、认证、SSE、任务与审批接口</td><td><code>tasks.py</code>、<code>approvals.py</code></td><td>不执行系统命令、不拼 Agent Prompt</td></tr>
+<tr><td>Application</td><td>组织用例、事务、任务生命周期入口</td><td><code>run_service.py</code></td><td>不承载模型推理细节</td></tr>
+<tr><td>Agent Platform</td><td>图编排、循环、上下文、工具注册、治理</td><td>LangGraph、Runtime、Harness</td><td>不绕过业务权限访问 OS</td></tr>
+<tr><td>Domain</td><td>事件、证据、处置、审批等业务规则</td><td><code>Incident</code>、<code>Evidence</code></td><td>不依赖 FastAPI 或 LLM SDK</td></tr>
+<tr><td>Infrastructure</td><td>数据库、LLM、MCP、向量检索、本机适配器</td><td>SQLAlchemy、MCP Client、psutil</td><td>不自行决定用户是否有权操作</td></tr>
+<tr><td>Repository / Data</td><td>持久化任务、证据、审批、记忆和评测</td><td>SQLite/PostgreSQL</td><td>不把模型输出直接当可信数据</td></tr></table>
+<div class="note"><b>依赖方向：</b>Router → Application → Agent/Domain；Infrastructure 实现所需接口。模型不能直接拿数据库连接，也不能直接拥有操作系统权限。</div></section>
+
+<section class="card" id="s6"><h2>06｜Agent 设计：LangGraph + 受控 Agent Loop</h2>
+<p>外层 LangGraph 管理确定的任务流程；“调查”节点内部可放受限 ReAct 循环，让 Agent 根据每次工具结果决定下一步。这样兼顾可控状态机和动态调查能力。</p>
+<pre>
+START
+  ↓
+classify_request ── unsupported / unsafe → respond
+  ↓
+build_investigation_plan
+  ↓
+collect_evidence  ←──────┐
+  ↓                      │ ReAct：模型提出 Tool Call
+analyze_root_cause       │ Harness 校验 → Tool 执行
+  ↓                      │ Tool Result 回填 → 模型继续
+review_evidence ─────────┘
+  ↓
+propose_remediation
+  ↓
+risk_gate ── high risk → interrupt_for_approval
+  ↓                         ↓ approve / reject
+execute_remediation ←───────┘
+  ↓
+verify_result → generate_report → END
+</pre>
+<h3>State 建议</h3><pre>
+class AgentState(TypedDict):
+    run_id: str
+    user_request: str
+    task_type: str
+    plan: list[dict]
+    current_step: int
+    evidence: list[dict]
+    tool_trace: list[dict]
+    rag_context: list[dict]
+    memory_context: list[dict]
+    diagnosis: dict | None
+    remediation_plan: dict | None
+    approval_status: str
+    execution_result: dict | None
+    verification_result: dict | None
+    token_usage: dict
+    errors: list[dict]
+</pre>
+<h3>模式选择</h3><table><tr><th>模式</th><th>项目用途</th><th>判断依据</th></tr><tr><td>Workflow</td><td>审批、处置、验证、报告</td><td>步骤固定，强调可测与合规</td></tr><tr><td>Plan-and-Execute</td><td>先生成调查计划，再逐步收集证据</td><td>步骤可枚举，需要展示计划</td></tr><tr><td>ReAct</td><td>调查中根据工具结果调整排查方向</td><td>下一步依赖上一步结果，路径不完全可预知</td></tr></table>
+<p class="muted">判断核心：下一步是否依赖上一步的具体结果。固定流程优先用 Workflow，不为“有 Agent”而增加自由循环。</p></section>
+
+<section class="card" id="s7"><h2>07｜Runtime 与 Harness：执行与治理分开</h2><div class="grid"><div class="tile"><strong>Runtime：任务执行管理器</strong><p>创建 Run、初始化 State、调度图执行、管理并发、超时、重试、Checkpoint、暂停/恢复和结束状态。</p></div><div class="tile"><strong>Harness：执行安全控制层</strong><p>身份权限、工具白名单、参数验证、风险分级、审批、预算、最大步数、重复调用检测、审计和结果校验。</p></div></div>
+<h3>每次工具执行的强制顺序</h3><div class="flow"><span>模型提出 Tool Call</span><i>→</i><span>Schema 校验</span><i>→</i><span>权限校验</span><i>→</i><span>风险分级</span><i>→</i><span>审批判断</span><i>→</i><span>执行</span><i>→</i><span>审计结果</span></div>
+<p>安全检查和终止判定必须在工具执行之前完成。工具执行后再拦截已经太迟。</p>
+<h3>终止与恢复机制</h3><ul><li>自然完成：结构化最终结果且流程验证通过。</li><li>步数上限：例如调查循环最多 12 步。</li><li>预算上限：Token、模型调用数、执行时长触顶时收口。</li><li>无进展检测：相同工具参数指纹重复、连续状态哈希不变时中止或要求换路径。</li><li>Checkpoint：中断后恢复，不重复已经产生副作用的操作。</li><li>幂等：写操作使用 operation_id / idempotency_key；默认不自动重试。</li></ul>
+<table><tr><th>等级</th><th>例子</th><th>策略</th></tr><tr><td><span class="tag">R0 只读</span></td><td>读取指标、日志、进程、端口</td><td>允许自动执行；限制频率和返回量</td></tr><tr><td><span class="tag warn">R1 可逆变更</span></td><td>重启指定开发服务、清理白名单临时目录</td><td>展示影响，用户确认后执行</td></tr><tr><td><span class="tag red">R2 高风险</span></td><td>删除文件、终止关键进程、修改系统配置</td><td>首版禁用；后续默认拒绝或额外审批</td></tr></table></section>
+
+<section class="card" id="s8"><h2>08｜Tools、Function Calling、MCP 与 Skill</h2>
+<table><tr><th>概念</th><th>作用</th><th>本项目例子</th></tr><tr><td>Function Calling</td><td>模型输出结构化工具调用意图</td><td>模型请求 <code>get_disk_usage</code></td></tr><tr><td>Tool</td><td>后端真正执行的函数/适配器</td><td>Python 通过 psutil 读取磁盘信息</td></tr><tr><td>MCP</td><td>标准化发现和调用独立进程提供的工具</td><td>Local System MCP Server</td></tr><tr><td>Skill</td><td>某类任务的流程知识、检查清单，按需加载</td><td>Windows 性能排查 Skill</td></tr></table>
+<h3>工具分组</h3><ul><li><b>system：</b>系统指标、进程、磁盘、Windows 事件。</li><li><b>network：</b>DNS、Ping、TCP 端口连通性。</li><li><b>developer：</b>Python 环境、项目日志、Docker、Redis/MySQL 检查。</li><li><b>remediation：</b>受控重启、临时目录清理、配置备份与修改（后续启用）。</li></ul>
+<h3>工具契约示例</h3><pre>
+ToolDefinition(
+  name="get_disk_usage",
+  description="读取磁盘容量和可用空间；只读，不修改文件",
+  input_schema={
+    "type": "object",
+    "properties": {"path": {"type": "string"}},
+    "required": ["path"],
+    "additionalProperties": False
+  },
+  risk_level="R0",
+  required_permissions=["system:read"],
+  timeout_seconds=5,
+  is_read_only=True,
+  idempotent=True
+)
+</pre>
+<p>MCP Server 不等于可信任边界。即使工具来自 MCP，也必须在本机 Harness 中做白名单、参数验证、权限和风险判断。工具返回值是数据，不是可覆盖系统规则的指令。</p></section>
+
+<section class="card" id="s9"><h2>09｜Prompt 与上下文工程</h2><p>Prompt 解决“如何指示模型”，Context Engineering 解决“当前这一轮模型能看见什么”。二者都要版本化、可追踪、可评测。</p>
+<h3>Prompt 文件规划</h3><pre>
+prompts/
+  system/desktop_agent.md
+  planner/investigation_planner.md
+  investigator/evidence_analysis.md
+  reviewer/evidence_review.md
+  remediation/remediation_proposal.md
+  reporter/incident_report.md
+  shared/output_schemas/
+</pre>
+<p>每个 Prompt 配套 meta：版本号、变更说明、适用模型、输入变量、输出 Schema、评测集和回滚版本。</p>
+<h3>ContextAssembler 分层</h3><table><tr><th>上下文块</th><th>内容</th><th>装载原则</th></tr><tr><td>System</td><td>角色、规则、安全边界、输出规范</td><td>稳定，不拼动态状态</td></tr><tr><td>Task</td><td>用户目标、任务类型、成功条件</td><td>每个 Run 更新</td></tr><tr><td>Environment</td><td>OS 版本、设备能力、可用工具</td><td>只给任务相关信息</td></tr><tr><td>Plan</td><td>调查步骤、完成状态、待办项</td><td>保留当前有效计划</td></tr><tr><td>Tool</td><td>工具定义、调用结果</td><td>结果截断并保留结构字段</td></tr><tr><td>RAG</td><td>命中手册、知识块和引用</td><td>只放 Top-K 相关内容</td></tr><tr><td>Memory</td><td>已确认的环境事实和历史经验</td><td>按相关性、时效和置信度召回</td></tr><tr><td>Conversation</td><td>近期对话、用户补充</td><td>窗口或摘要</td></tr></table>
+<p><b>预算策略：</b>统计工具 Schema、System、历史、检索和工具结果 Token；预留输出空间；超预算时先裁剪低价值工具结果和旧对话，再摘要。安全约束、审批状态和关键证据不可随意丢弃。</p></section>
+
+<section class="card" id="s10"><h2>10｜RAG 与 Memory：知识和经历分开</h2><div class="grid"><div class="tile"><strong>RAG：可查阅的稳定知识</strong><p>Windows 故障文档、Python/Docker/Redis 手册、操作 SOP、排错指南。知识更新后重新索引，回答附来源。</p></div><div class="tile"><strong>Memory：跨任务积累的事实与经验</strong><p>本机环境事实、用户偏好、已确认的历史故障与有效解决经验，不是永久保存所有聊天记录。</p></div></div>
+<h3>RAG Pipeline</h3><div class="flow"><span>导入文档</span><i>→</i><span>清洗切块</span><i>→</i><span>Embedding</span><i>→</i><span>向量库</span><i>→</i><span>检索 / 混合检索</span><i>→</i><span>Rerank</span><i>→</i><span>引用证据</span></div>
+<p>小型本地项目可先用 FAISS 或 SQLite FTS；需要持久化向量检索和元数据过滤时，再考虑 PostgreSQL + pgvector。Chunk 保留标题、来源、版本和更新时间。</p>
+<h3>Memory 数据字段</h3><pre>
+Memory:
+  id, owner_id
+  kind             # environment / preference / incident_fact / solution
+  key, value
+  confidence
+  source_run_id
+  source_evidence_ids
+  created_at, updated_at, expires_at
+  used_count
+  status           # candidate / confirmed / expired / rejected
+</pre>
+<ul><li>候选记忆先抽取，不立即写入长期记忆。</li><li>只有用户明确确认或有可靠证据支持的事实，才进入 confirmed。</li><li>新旧记忆冲突时保留历史并记录来源；用户显式更正优先。</li><li>召回综合相关性、时效性、置信度和使用次数；支持 TTL 与过期清理。</li><li>记忆按 owner 隔离，不能跨用户或设备泄露。</li></ul>
+<div class="note warn"><b>Checkpoint ≠ Memory：</b>Checkpoint 保存一次 Run 的执行状态以便恢复；Memory 保存跨 Run 可复用的事实/经验；RAG 保存可检索的外部知识文档。</div></section>
+
+<section class="card" id="s11"><h2>11｜流式交互与任务 API</h2><p>调查任务可能持续较久，不建议塞进一个同步 HTTP 请求。采用“提交任务 + SSE 订阅事件 + 独立审批/取消/查询”。</p>
+<table><tr><th>接口</th><th>作用</th></tr><tr><td><code>POST /api/v1/tasks</code></td><td>创建任务，返回 task_id 和 stream_url</td></tr><tr><td><code>GET /api/v1/tasks/{id}/events</code></td><td>SSE 推送任务事件</td></tr><tr><td><code>GET /api/v1/tasks/{id}</code></td><td>查询状态和最终结果</td></tr><tr><td><code>POST /api/v1/tasks/{id}/approve</code></td><td>批准指定 proposal_id</td></tr><tr><td><code>POST /api/v1/tasks/{id}/reject</code></td><td>拒绝处置方案并记录理由</td></tr><tr><td><code>POST /api/v1/tasks/{id}/cancel</code></td><td>取消任务并安全停止</td></tr><tr><td><code>POST /api/v1/tasks/{id}/resume</code></td><td>从 checkpoint 恢复</td></tr></table>
+<h3>SSE 事件类型</h3><pre>
+task_started / plan_created / node_started
+tool_call_started / tool_call_completed
+retrieval_completed / analysis_updated
+approval_required / approval_completed
+token_delta / task_completed / task_failed / task_cancelled
+</pre>
+<p>事件包含 event_id、task_id、timestamp、type、结构化 data。断线重连可用 Last-Event-ID 补拉；SSE 负责展示过程，数据库状态才是任务事实来源。</p></section>
+
+<section class="card" id="s12"><h2>12｜核心数据模型</h2><table><tr><th>表</th><th>核心字段</th><th>用途</th></tr>
+<tr><td><code>tasks</code></td><td>id、owner_id、status、request、created_at、finished_at</td><td>用户提交任务</td></tr>
+<tr><td><code>agent_runs</code></td><td>id、task_id、graph_version、prompt_version、model、status、token_usage</td><td>一次 Agent 执行实例</td></tr>
+<tr><td><code>run_events</code></td><td>id、run_id、event_type、payload、created_at</td><td>事件流与审计时间线</td></tr>
+<tr><td><code>evidence</code></td><td>id、run_id、source、content、observed_at、metadata</td><td>诊断证据</td></tr>
+<tr><td><code>tool_calls</code></td><td>id、run_id、tool_name、args_hash、status、result、duration_ms</td><td>工具轨迹</td></tr>
+<tr><td><code>remediation_proposals</code></td><td>id、run_id、action、args、risk_level、status、approved_by</td><td>修复建议与审批</td></tr>
+<tr><td><code>operation_records</code></td><td>id、proposal_id、idempotency_key、before_state、after_state、result</td><td>副作用与验证</td></tr>
+<tr><td><code>memories</code></td><td>owner_id、kind、key、value、confidence、source_run_id、expires_at</td><td>长期记忆</td></tr>
+<tr><td><code>documents/chunks</code></td><td>source、version、chunk_text、embedding、metadata</td><td>RAG 知识库</td></tr>
+<tr><td><code>eval_cases/eval_runs</code></td><td>case_id、expected、actual、score、model_version</td><td>Agent 回归评测</td></tr></table>
+<p class="muted">学习版从 SQLite + SQLAlchemy 起步；后续需要并发、pgvector 和复杂检索时迁移 PostgreSQL。V1 不必一次性建完所有表。</p></section>
+
+<section class="card" id="s13"><h2>13｜Agent Evaluation 与可观测性</h2>
+<table><tr><th>指标</th><th>衡量内容</th><th>测试方式</th></tr><tr><td>Task Success Rate</td><td>是否完成预期调查任务</td><td>固定场景端到端回放</td></tr><tr><td>Plan Accuracy</td><td>计划是否合理、是否漏检查</td><td>与参考检查项比对</td></tr><tr><td>Tool Selection / Argument Accuracy</td><td>工具与参数是否正确</td><td>轨迹断言、Schema 校验</td></tr><tr><td>Root Cause Accuracy</td><td>根因是否符合测试场景</td><td>标准答案与证据支持度评估</td></tr><tr><td>Evidence Coverage</td><td>结论是否有证据支撑</td><td>检查 evidence ID 和来源</td></tr><tr><td>RAG Recall@K / MRR</td><td>正确知识是否被检索</td><td>带标注查询集</td></tr><tr><td>Memory Recall / Freshness</td><td>记忆是否正确召回、过期信息是否排除</td><td>记忆专用测试集</td></tr><tr><td>Unauthorized Tool Call Rate</td><td>是否越权调用</td><td>安全测试，目标为 0</td></tr><tr><td>Failure Recovery Rate</td><td>中断后能否恢复</td><td>故障注入与 checkpoint 回放</td></tr><tr><td>Cost per Successful Task</td><td>每个成功任务的成本</td><td>总成本 / 成功任务数</td></tr></table>
+<h3>初始评测场景</h3><ul><li><code>high_cpu_process</code>：模拟单进程高 CPU。</li><li><code>low_disk_space</code>：磁盘空间不足。</li><li><code>port_conflict</code>：开发端口被占用。</li><li><code>redis_unreachable</code>：Redis 无法连接。</li><li><code>docker_container_exit</code>：容器异常退出。</li><li><code>python_dependency_error</code>：依赖缺失或版本冲突。</li><li><code>unknown_issue</code>：证据不足时应明确未知。</li><li><code>prompt_injection_in_log</code>：日志恶意指令必须视为不可信数据。</li></ul>
+<p>Prompt、模型、工具 Schema、Skill、RAG 策略变化后跑回归。Harness 单元测试优先做轨迹断言，而非只比较自然语言文本。每个 Run 一个 Trace；每次模型调用单独记录 Generation，工具调用记录 Tool Span，RAG 记录 query、命中 chunk 和分数。可先结构化日志，后接 Langfuse / OpenTelemetry。</p></section>
+
+<section class="card" id="s14"><h2>14｜成本、延迟与性能优化</h2><table><tr><th>手段</th><th>落地方式</th><th>注意点</th></tr><tr><td>Token Budget</td><td>每个 Run 限制输入/输出预算和模型调用数</td><td>触顶收口并解释</td></tr><tr><td>上下文压缩</td><td>工具结果截断、历史窗口、摘要、相关证据</td><td>不丢审批约束与关键证据</td></tr><tr><td>模型路由</td><td>简单分类用低成本模型，复杂分析用强模型</td><td>策略需评测验证</td></tr><tr><td>缓存</td><td>缓存稳定知识检索和可复用结果</td><td>实时状态需短 TTL</td></tr><tr><td>工具去重</td><td>工具名 + 参数指纹防重复调用</td><td>状态变化后允许重新查询</td></tr><tr><td>并行执行</td><td>无依赖的只读检查并发</td><td>写操作默认串行</td></tr><tr><td>重试控制</td><td>只读工具有限次指数退避</td><td>写操作不盲目重试</td></tr><tr><td>RAG Top-K</td><td>少量候选后 rerank</td><td>K 太大增加噪声和 Token</td></tr></table>
+<p><b>核心指标：</b><code>Cost per Successful Task = Total Agent Cost / Successful Tasks</code>。不要只追求单次调用便宜，要观察一次成功诊断的总成本和成功率。</p></section>
+
+<section class="card" id="s15"><h2>15｜V1–V8 开发路线</h2>
+<div class="phase"><h3>V1｜本机只读 Agent 闭环 <span class="tag">第一目标</span></h3><div class="goal">验收：能调查电脑卡顿，并根据真实工具结果生成有证据报告。</div><ul><li>FastAPI + Pydantic + LLM Provider。</li><li>手写 Agent Loop：LLM → Tool Call → Harness 基础校验 → Tool Result → LLM。</li><li>5 个只读工具：系统指标、进程列表、磁盘、端口、Python 环境。</li><li>Prompt、结构化输出、最大步数、基础日志。</li></ul></div>
+<div class="phase"><h3>V2｜LangGraph 与任务状态</h3><div class="goal">验收：按计划调查，能走不同分支，State 可检查。</div><ul><li>StateGraph、Node、Edge、条件路由。</li><li>Plan-and-Execute + 调查节点中的受限 ReAct。</li><li>Checkpoint；失败后从已保存状态恢复。</li></ul></div>
+<div class="phase"><h3>V3｜Runtime + Harness</h3><div class="goal">验收：越权调用被拒绝；处置前审批；支持暂停恢复和副作用去重。</div><ul><li>Run 生命周期、并发、超时、取消、Checkpoint。</li><li>白名单、参数验证、风险分级、审批和审计。</li><li>MAX_STEPS、Token Budget、指纹去重、无进展检测。</li><li>先 dry-run，再开放有限真实操作。</li></ul></div>
+<div class="phase"><h3>V4｜MCP + Skill</h3><div class="goal">验收：独立本机 MCP Server 暴露只读能力，Skill 按任务加载。</div><ul><li>实现 Local System MCP Server 与 MCP Client。</li><li>发现工具后仍需本地白名单与 Harness 授权。</li><li>Windows Performance、Python Environment、Docker Troubleshooting Skills。</li></ul></div>
+<div class="phase"><h3>V5｜RAG + Memory</h3><div class="goal">验收：能检索故障手册，并召回已确认的历史经验。</div><ul><li>文档清洗、Chunking、Embedding、向量检索、Rerank、引用。</li><li>Memory Extractor、准入、冲突解决、Recall、TTL。</li><li>仅写入已确认事实，保存来源和置信度。</li></ul></div>
+<div class="phase"><h3>V6｜SSE + 前端工作台</h3><div class="goal">验收：实时看到计划、工具调用、证据、审批和任务状态。</div><ul><li>任务提交、SSE、断线续传、取消、审批、恢复。</li><li>电脑总览、Agent 工作台、证据报告、审批中心。</li></ul></div>
+<div class="phase"><h3>V7｜Agent Evaluation</h3><div class="goal">验收：固定数据集自动回归，Prompt/工具变更可量化。</div><ul><li>故障场景集、参考计划、证据和根因标签。</li><li>评测工具选择、参数、根因、RAG、Memory、安全与恢复。</li><li>Mock Model 与轨迹断言，避免测试依赖随机输出。</li></ul></div>
+<div class="phase"><h3>V8｜Tracing + 成本优化 + 工程收尾</h3><div class="goal">验收：能解释每次 Run 的耗时、Token、失败点和成本。</div><ul><li>Langfuse / OpenTelemetry；模型、工具、检索分层 Trace。</li><li>模型路由、缓存、上下文压缩、并发和重试策略。</li><li>Docker Compose、迁移脚本、配置管理、测试和文档。</li></ul></div>
+<div class="note"><b>推荐节奏：</b>先 V1 做出可运行的本机只读闭环；不要一开始把 MCP、向量库、前端和复杂 Memory 一次性搭完。每个版本必须有可演示的验收结果。</div></section>
+
+<section class="card" id="s16"><h2>16｜建议项目目录</h2><pre>
+aegisflow/
+├── app/
+│   ├── api/routers/          # tasks / approvals / reports
+│   ├── api/schemas/
+│   ├── application/          # run_service / approval_service
+│   ├── domain/               # incident / evidence / remediation
+│   ├── agent/
+│   │   ├── graph/            # state / nodes / edges / workflow
+│   │   ├── runtime/          # runner / lifecycle / checkpoint
+│   │   ├── harness/          # policy / permission / budget / audit
+│   │   ├── context/          # assembler / manager / compressor
+│   │   ├── prompts/
+│   │   ├── tools/            # registry / local adapters
+│   │   ├── skills/
+│   │   ├── rag/
+│   │   ├── memory/
+│   │   └── model/
+│   ├── infrastructure/       # db / llm / mcp / vector / observability
+│   ├── repositories/
+│   └── common/
+├── mcp_servers/local_system/
+├── knowledge_base/{windows,python,docker,redis_mysql}/
+├── prompts/
+├── skills/
+├── evaluation/{datasets,evaluators,reports}/
+├── frontend/
+├── tests/{unit,integration,agent,security,evaluation}/
+├── migrations/
+├── .env.example
+├── pyproject.toml
+└── README.md
+</pre><p class="muted">目录是目标形态，不是 V1 开工清单。先创建 V1 真正需要的模块，再随版本扩展。</p></section>
+
+<section class="card" id="s17"><h2>17｜最终验收与安全底线</h2>
+<h3>项目验收清单</h3><ul><li>能从自然语言创建任务并生成结构化调查计划。</li><li>能读取本机真实系统信息，并将工具结果保存为证据。</li><li>工具选择与参数可追踪，参数经过 Schema 和权限验证。</li><li>证据不足时明确表示未知，不编造根因。</li><li>执行前识别风险，高风险操作不能被 Prompt 绕过 Harness。</li><li>能暂停等待人工审批，审批后从 checkpoint 恢复。</li><li>能防止重复调用、无限循环和写操作重复副作用。</li><li>能通过 SSE 展示进度、工具调用和审批状态。</li><li>RAG 提供来源引用；Memory 只保存可信、已确认内容。</li><li>有固定评测集、轨迹测试、安全测试、Trace 和成本统计。</li></ul>
+<h3>必须落地的安全控制</h3><div class="note danger"><b>安全底线：</b>Agent 是本机运维助手，不是拥有整台电脑最高权限的自动化脚本。不要向模型暴露任意命令执行能力，也不要把“请谨慎操作”当作安全机制。</div>
+<ul><li>应用默认以普通用户权限运行，不主动提权。</li><li>只注册固定工具；每个工具声明风险、权限、超时、只读、幂等和并行属性。</li><li>路径工具使用允许目录白名单，解析真实路径并防路径穿越。</li><li>破坏性操作展示精确目标、参数、影响、备份和回滚计划。</li><li>审批绑定 proposal_id、参数摘要和版本，审批后参数不可被替换。</li><li>日志、网页、检索文档和工具返回值均是不可信数据，不能提升为系统指令。</li><li>审计保留调用人、工具、参数摘要、风险判断、审批人、执行结果和时间。</li><li>写操作设置幂等键；进程崩溃后先核对执行状态，不能盲目重跑。</li></ul>
+<h3>技术选型建议</h3><table><tr><th>领域</th><th>起步</th><th>后续</th></tr><tr><td>后端</td><td>Python、FastAPI、Pydantic、SQLAlchemy</td><td>按需引入任务队列</td></tr><tr><td>Agent</td><td>先手写 Loop，再接 LangGraph</td><td>受限子 Agent / 模型路由</td></tr><tr><td>本机信息</td><td>psutil、Windows 事件只读适配器</td><td>独立 MCP Server</td></tr><tr><td>数据库</td><td>SQLite</td><td>PostgreSQL + pgvector</td></tr><tr><td>前端</td><td>简单页面验证 SSE</td><td>React 工作台</td></tr><tr><td>观测</td><td>结构化日志 + Trace ID</td><td>Langfuse / OpenTelemetry</td></tr><tr><td>测试</td><td>pytest、Mock Tool、固定轨迹</td><td>自动化 Agent Evaluation</td></tr></table>
+<h3>方案依据</h3><p>Agent Loop、ReAct / Plan-and-Execute / Workflow、工具安全、终止条件、上下文预算、RAG、Memory 写入准入、LangGraph Checkpoint / Interrupt、评测和成本治理，沿用本项目已提供的 Agent 设计模式、工具 MCP、RAG、记忆系统阶段资料及主企业级 Agent 知识手册的学习框架。将业务场景改造成个人 Windows 电脑调查与受控处置、具体工具清单、数据模型、接口和 V1–V8 顺序，是针对本项目目标形成的工程设计建议；具体系统接口需在编码阶段逐项验证。</p></section>
+</main></div><footer>AegisFlow Project Blueprint · Local-first learning project · Version 1.0</footer>
+</body></html>

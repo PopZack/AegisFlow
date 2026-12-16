@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AegisFlow｜前端设计方案</title>
+<style>
+:root{--bg:#f3f6fb;--surface:#fff;--ink:#172235;--muted:#718096;--line:#e4eaf2;--nav:#101d32;--blue:#3268c8;--blue2:#eaf1ff;--green:#16856d;--green2:#e8f7f2;--amber:#b7791f;--amber2:#fff6e5;--red:#c34d55;--red2:#fff0f0;--shadow:0 10px 30px rgba(22,42,75,.07)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:14px/1.6 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink)}a{color:inherit;text-decoration:none}.app{display:grid;grid-template-columns:248px 1fr;min-height:100vh}.sidebar{background:var(--nav);color:#dbe5f3;padding:22px 15px;display:flex;flex-direction:column}.brand{display:flex;align-items:center;gap:11px;padding:4px 10px 25px}.logo{width:35px;height:35px;border-radius:11px;background:linear-gradient(135deg,#6ea2ff,#39b6a0);display:grid;place-items:center;color:#10213c;font-weight:900;font-size:17px}.brand strong{font-size:16px;letter-spacing:.02em}.brand small{display:block;color:#8fa2bc;font-size:10px;letter-spacing:.12em}.nav-label{font-size:10px;color:#7488a4;letter-spacing:.12em;padding:17px 12px 7px}.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:9px;color:#aebdd1;margin:2px 0;font-size:13px}.nav a.active,.nav a:hover{background:#203653;color:white}.nav .ico{width:18px;text-align:center;font-size:15px}.side-bottom{margin-top:auto;border-top:1px solid #293b54;padding:15px 10px 0;color:#93a5bc;font-size:11px}.online{display:inline-block;width:7px;height:7px;background:#42c59c;border-radius:50%;margin-right:6px}
+.main{min-width:0}.topbar{height:66px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 30px;position:sticky;top:0;z-index:3}.crumb{color:var(--muted);font-size:12px}.crumb b{color:var(--ink)}.top-actions{display:flex;align-items:center;gap:18px;color:#66758b;font-size:12px}.avatar{width:30px;height:30px;border-radius:50%;background:#e7eefb;color:#315da4;display:grid;place-items:center;font-weight:700}
+.content{max-width:1440px;margin:auto;padding:28px 30px 55px}.page-head{display:flex;justify-content:space-between;align-items:flex-start;gap:18px;margin-bottom:23px}.eyebrow{color:var(--blue);font-size:10px;font-weight:800;letter-spacing:.13em}.page-head h1{font-size:26px;margin:5px 0 3px;letter-spacing:-.03em}.sub{color:var(--muted);font-size:13px}.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:9px 13px;font-size:12px;font-weight:650;color:#40516a;display:inline-flex;align-items:center;gap:7px}.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}.btn.dark{background:#192b46;color:#fff;border-color:#192b46}.btn.warn{background:var(--amber2);border-color:#f0d7a7;color:#916017}.cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}.panel,.stat{background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow)}.stat{padding:17px 18px}.stat-top{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}.stat strong{display:block;font-size:26px;margin:8px 0 1px;letter-spacing:-.04em}.trend{font-size:11px;color:var(--green)}.stat-icon{width:30px;height:30px;border-radius:9px;background:var(--blue2);color:var(--blue);display:grid;place-items:center}.section-title{display:flex;justify-content:space-between;align-items:center;margin:0 0 12px}.section-title h2{font-size:15px;margin:0}.section-title span{font-size:11px;color:var(--muted)}.grid-main{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(290px,.85fr);gap:16px;margin-bottom:18px}.panel{padding:18px}.chart-placeholder{height:180px;position:relative;border-bottom:1px solid var(--line);background:repeating-linear-gradient(to bottom,transparent 0,transparent 43px,#edf1f6 44px);margin-top:14px;overflow:hidden}.chart-placeholder svg{width:100%;height:100%}.legend{display:flex;gap:15px;color:var(--muted);font-size:10px;margin-top:11px}.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px}.health-list{display:grid;gap:15px;margin-top:15px}.health-row{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:12px}.bar{height:6px;background:#edf1f6;border-radius:9px;grid-column:1/-1;overflow:hidden}.bar i{display:block;height:100%;border-radius:9px;background:#4e86df}.bar.green i{background:#27a889}.bar.amber i{background:#e2a43e}.health-row small{color:var(--muted)}.bottom-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(280px,.9fr);gap:16px}.table{width:100%;border-collapse:collapse;font-size:12px}.table th{text-align:left;color:#8491a4;font-weight:600;font-size:10px;padding:10px 8px;border-bottom:1px solid var(--line)}.table td{padding:12px 8px;border-bottom:1px solid #edf1f5}.status{font-size:10px;border-radius:99px;padding:4px 8px;white-space:nowrap}.status.ok{background:var(--green2);color:var(--green)}.status.warn{background:var(--amber2);color:var(--amber)}.status.bad{background:var(--red2);color:var(--red)}.event{display:grid;grid-template-columns:25px 1fr;gap:10px;padding:11px 0;border-bottom:1px solid #edf1f5}.event:last-child{border:0}.event-icon{width:25px;height:25px;border-radius:8px;background:#edf3ff;color:var(--blue);display:grid;place-items:center;font-size:11px}.event b{font-size:12px}.event p{margin:2px 0;color:var(--muted);font-size:11px}.event time{font-size:10px;color:#9aa5b5}
+.mock-note{margin-top:20px;padding:12px 15px;background:#eef5ff;border:1px solid #d8e6fb;border-radius:10px;color:#486184;font-size:11px}
+.section{margin-top:30px}.section h2{font-size:20px;margin:0 0 6px}.section .intro{color:var(--muted);margin:0 0 16px;font-size:13px}.feature-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}.feature{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px}.feature .ficon{width:32px;height:32px;background:var(--blue2);color:var(--blue);border-radius:9px;display:grid;place-items:center;margin-bottom:10px}.feature h3{font-size:13px;margin:0 0 5px}.feature p{font-size:11px;color:var(--muted);margin:0}.wire{background:#fff;border:1px solid var(--line);border-radius:13px;padding:18px;display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.wire div{border:1px dashed #cbd7e6;border-radius:9px;padding:12px;text-align:center;font-size:11px;color:#5e6d82}.wire b{display:block;color:#263b5a;font-size:12px;margin-bottom:3px}.roadmap{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.road{background:#fff;border:1px solid var(--line);border-radius:10px;padding:13px}.road strong{font-size:12px;color:var(--blue)}.road p{font-size:11px;color:var(--muted);margin:5px 0 0}
+@media(max-width:1050px){.app{grid-template-columns:205px 1fr}.cards{grid-template-columns:repeat(2,1fr)}.grid-main,.bottom-grid{grid-template-columns:1fr}.feature-grid{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:700px){.app{grid-template-columns:1fr}.sidebar{display:none}.topbar{padding:0 16px}.content{padding:20px 15px}.page-head{flex-direction:column}.cards{grid-template-columns:repeat(2,1fr)}.feature-grid,.wire,.roadmap{grid-template-columns:1fr 1fr}.top-actions .hide-mobile{display:none}}
+@media print{.sidebar{display:none}.app{display:block}.topbar{position:static}.content{padding:12px}.panel,.stat{box-shadow:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand"><div class="logo">A</div><div><strong>AegisFlow</strong><small>PERSONAL AI ADMIN</small></div></div>
+  <div class="nav">
+    <div class="nav-label">WORKSPACE</div>
+    <a class="active" href="#dashboard"><span class="ico">▦</span>总览 Dashboard</a>
+    <a href="#assistant"><span class="ico">✧</span>AI 助手</a>
+    <a href="#tasks"><span class="ico">☷</span>调查任务</a>
+    <a href="#approvals"><span class="ico">✓</span>审批中心 <span style="margin-left:auto;background:#a66b13;color:#fff;border-radius:20px;padding:1px 6px;font-size:10px">2</span></a>
+    <div class="nav-label">COMPUTER</div>
+    <a href="#system"><span class="ico">▤</span>系统状态</a>
+    <a href="#process"><span class="ico">◫</span>进程管理</a>
+    <a href="#network"><span class="ico">⌁</span>网络与端口</a>
+    <a href="#developer"><span class="ico">⌘</span>开发环境</a>
+    <div class="nav-label">KNOWLEDGE &amp; CONFIG</div>
+    <a href="#knowledge"><span class="ico">▧</span>知识库 RAG</a>
+    <a href="#memory"><span class="ico">◉</span>长期记忆</a>
+    <a href="#skills"><span class="ico">✣</span>Skills</a>
+    <a href="#tools"><span class="ico">⚙</span>工具管理</a>
+    <div class="nav-label">OPERATIONS</div>
+    <a href="#runs"><span class="ico">⌁</span>运行记录</a>
+    <a href="#evaluation"><span class="ico">▥</span>评测中心</a>
+    <a href="#settings"><span class="ico">⚙</span>设置</a>
+  </div>
+  <div class="side-bottom"><span class="online"></span>本机 Agent 在线<br><span style="padding-left:13px">Local Runtime · v0.1.0</span></div>
+</aside>
+<div class="main">
+<header class="topbar"><div class="crumb">Workspace / <b>总览 Dashboard</b></div><div class="top-actions"><span class="hide-mobile">本机模式 · Windows</span><span>◉ 通知</span><div class="avatar">U</div></div></header>
+<div class="content">
+<div class="page-head" id="dashboard"><div><div class="eyebrow">PERSONAL COMPUTER INTELLIGENCE</div><h1>电脑运行总览</h1><div class="sub">你好，今天需要我帮你检查什么？这里是电脑当前状态和 Agent 工作情况。</div></div><div style="display:flex;gap:8px"><button class="btn">↻ 刷新状态</button><button class="btn primary">✧ 新建调查任务</button></div></div>
+<div class="cards">
+<div class="stat"><div class="stat-top"><span>CPU 使用率</span><span class="stat-icon">▥</span></div><strong>23<span style="font-size:14px">%</span></strong><div class="trend">↓ 4.2% <span class="muted">较上次采样</span></div></div>
+<div class="stat"><div class="stat-top"><span>内存使用</span><span class="stat-icon">▤</span></div><strong>68<span style="font-size:14px">%</span></strong><div class="muted" style="font-size:11px">10.9 GB / 16 GB</div></div>
+<div class="stat"><div class="stat-top"><span>磁盘使用</span><span class="stat-icon">▱</span></div><strong>72<span style="font-size:14px">%</span></strong><div class="muted" style="font-size:11px">剩余空间 118 GB</div></div>
+<div class="stat"><div class="stat-top"><span>运行中任务</span><span class="stat-icon">✧</span></div><strong>1</strong><div class="trend">● Agent 正在调查</div></div>
+</div>
+<div class="grid-main">
+<div class="panel"><div class="section-title"><h2>系统资源趋势</h2><span>最近 30 分钟　⌄</span></div><div class="chart-placeholder"><svg viewBox="0 0 700 180" preserveAspectRatio="none"><defs><linearGradient id="fill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#4e86df" stop-opacity=".22"/><stop offset="1" stop-color="#4e86df" stop-opacity="0"/></linearGradient></defs><path d="M0 125 C40 110 55 132 90 105 S150 115 185 86 S235 100 270 94 S325 125 360 90 S420 82 455 100 S520 70 550 83 S610 65 640 76 S680 55 700 63 L700 180 L0 180Z" fill="url(#fill)"/><path d="M0 125 C40 110 55 132 90 105 S150 115 185 86 S235 100 270 94 S325 125 360 90 S420 82 455 100 S520 70 550 83 S610 65 640 76 S680 55 700 63" fill="none" stroke="#4e86df" stroke-width="2.5"/><path d="M0 148 C60 145 80 130 120 138 S190 128 230 140 S300 120 340 130 S410 145 455 132 S520 137 560 120 S640 128 700 115" fill="none" stroke="#27a889" stroke-width="2"/></svg></div><div class="legend"><span><i class="dot" style="background:#4e86df"></i>CPU</span><span><i class="dot" style="background:#27a889"></i>内存</span></div></div>
+<div class="panel" id="system"><div class="section-title"><h2>硬件健康状态</h2><span>实时采样</span></div><div class="health-list">
+<div class="health-row"><span>CPU</span><b>23%</b><div class="bar"><i style="width:23%"></i></div></div>
+<div class="health-row"><span>内存</span><b>68%</b><div class="bar green"><i style="width:68%"></i></div></div>
+<div class="health-row"><span>系统盘 C:</span><b>72%</b><div class="bar amber"><i style="width:72%"></i></div></div>
+<div class="health-row"><span>GPU</span><b>12%</b><div class="bar"><i style="width:12%"></i></div></div>
+</div></div>
+</div>
+<div class="bottom-grid">
+<div class="panel" id="tasks"><div class="section-title"><h2>最近调查任务</h2><span>查看全部 →</span></div><table class="table"><thead><tr><th>任务</th><th>状态</th><th>创建时间</th><th>执行耗时</th></tr></thead><tbody>
+<tr><td><b>分析电脑近期卡顿原因</b><br><span class="muted">检查 CPU / 内存 / 进程</span></td><td><span class="status warn">调查中</span></td><td>刚刚</td><td>00:42</td></tr>
+<tr><td><b>检查 Redis 连接失败</b><br><span class="muted">端口与服务状态诊断</span></td><td><span class="status ok">已完成</span></td><td>今天 14:20</td><td>01:18</td></tr>
+<tr><td><b>Python 项目启动异常</b><br><span class="muted">依赖与运行日志分析</span></td><td><span class="status ok">已完成</span></td><td>昨天 17:06</td><td>02:34</td></tr>
+</tbody></table></div>
+<div class="panel" id="approvals"><div class="section-title"><h2>待处理审批</h2><span class="status warn">2 项待确认</span></div>
+<div class="event"><div class="event-icon" style="background:var(--amber2);color:var(--amber)">!</div><div><b>重启 Redis 开发服务</b><p>影响：本机 6379 端口服务可能短暂中断</p><time>任务 #AF-1024 · 2 分钟前</time></div></div>
+<div class="event"><div class="event-icon" style="background:var(--amber2);color:var(--amber)">!</div><div><b>清理项目临时缓存目录</b><p>影响：将删除指定目录内匹配的临时文件</p><time>任务 #AF-1021 · 18 分钟前</time></div></div>
+<button class="btn warn" style="margin-top:13px">前往审批中心</button></div>
+</div>
+<div class="mock-note">界面说明：此页面为前端方案原型，资源数值、任务、事件和审批均为演示数据，不代表真实电脑状态。正式实现时由 FastAPI 接口和 SSE 事件提供数据。</div>
+
+<section class="section" id="assistant"><div class="eyebrow">CORE EXPERIENCE</div><h2>核心页面与交互设计</h2><p class="intro">前端围绕“发现问题 → 发起调查 → 查看证据 → 审批操作 → 验证结果”组织，而不是单纯做一个聊天窗口。</p>
+<div class="feature-grid">
+<div class="feature"><div class="ficon">✧</div><h3>AI 助手工作台</h3><p>自然语言输入问题；展示任务目标、计划步骤、当前节点、工具调用和模型回复。支持停止、继续和查看完整执行过程。</p></div>
+<div class="feature"><div class="ficon">▦</div><h3>电脑状态总览</h3><p>展示 CPU、内存、磁盘、GPU、网络和服务状态；指标注明采集时间、单位和异常阈值。</p></div>
+<div class="feature"><div class="ficon">⌕</div><h3>调查任务详情</h3><p>按时间线展示 Planner 计划、工具调用、证据、推理摘要、结论和任务状态，支持按步骤展开。</p></div>
+<div class="feature"><div class="ficon">✓</div><h3>人工审批中心</h3><p>展示待执行动作、参数、影响范围、风险、Dry Run 结果和回滚方式；用户批准或拒绝。</p></div>
+<div class="feature"><div class="ficon">▤</div><h3>证据与调查报告</h3><p>证据按来源和时间归档；报告区分事实、推测、未知，并让结论可以追溯到 Evidence。</p></div>
+<div class="feature"><div class="ficon">⚙</div><h3>工具与能力管理</h3><p>查看工具名称、说明、权限、风险等级、启用状态、超时和最近执行记录；支持安全配置。</p></div>
+</div></section>
+
+<section class="section" id="assistant2"><div class="eyebrow">TASK DETAIL WIREFRAME</div><h2>调查任务详情页布局</h2><p class="intro">建议采用“左侧执行时间线 + 中间任务过程 + 右侧证据与状态”的三栏布局。</p>
+<div class="wire">
+<div><b>任务信息栏</b>任务目标<br>Run ID / 状态<br>开始时间 / 耗时<br>停止 / 重试</div>
+<div><b>执行过程时间线</b>Plan created<br>Node started<br>Tool call<br>LLM response</div>
+<div><b>证据与工具结果</b>CPU 指标<br>进程列表<br>日志片段<br>来源与时间</div>
+<div><b>结论与操作区</b>根因判断<br>修复建议<br>审批状态<br>验证结果</div>
+</div></section>
+
+<section class="section" id="approvals2"><div class="eyebrow">HUMAN IN THE LOOP</div><h2>审批交互设计</h2><p class="intro">所有可能改变电脑状态的操作都需要明确展示“将做什么、影响什么、凭什么做、如何恢复”。</p>
+<div class="feature-grid">
+<div class="feature"><div class="ficon" style="background:var(--green2);color:var(--green)">1</div><h3>操作说明</h3><p>显示工具名称、目标对象、完整参数摘要和操作原因。</p></div>
+<div class="feature"><div class="ficon" style="background:var(--amber2);color:var(--amber)">2</div><h3>风险与影响</h3><p>标记只读、低风险、中风险或高风险，说明可能影响的服务和数据。</p></div>
+<div class="feature"><div class="ficon" style="background:var(--blue2)">3</div><h3>审批与执行</h3><p>批准、拒绝或要求修改方案。审批必须绑定参数摘要，执行前再次校验。</p></div>
+</div></section>
+
+<section class="section" id="tools"><div class="eyebrow">INFORMATION ARCHITECTURE</div><h2>前端页面与后端模块映射</h2><p class="intro">前端页面只负责展示和提交用户操作，真实业务规则仍由后端执行。</p>
+<table class="table"><thead><tr><th>前端页面</th><th>主要展示</th><th>后端模块 / API 方向</th></tr></thead><tbody>
+<tr><td>总览 Dashboard</td><td>系统指标、任务概况、审批提醒</td><td>System Tools、TaskService、Metrics API</td></tr>
+<tr><td>AI 助手</td><td>对话、任务发起、流式输出</td><td>Agent Runtime、Run API、SSE</td></tr>
+<tr><td>任务详情</td><td>执行时间线、工具调用、证据</td><td>Run、Tool Call、Evidence API</td></tr>
+<tr><td>审批中心</td><td>审批方案、批准/拒绝</td><td>ApprovalService、Harness</td></tr>
+<tr><td>系统与开发环境</td><td>进程、端口、Python、Docker 状态</td><td>本机 Tools / MCP</td></tr>
+<tr><td>知识库与记忆</td><td>文档、检索记录、记忆条目</td><td>RAG、Memory Manager</td></tr>
+<tr><td>工具管理</td><td>工具元数据、权限、状态</td><td>Tool Registry、Tool Admin API</td></tr>
+<tr><td>运行与评测</td><td>Trace、成本、评测结果</td><td>Observability、Evaluation、Cost Manager</td></tr>
+</tbody></table></section>
+
+<section class="section" id="settings"><div class="eyebrow">IMPLEMENTATION PLAN</div><h2>前端开发阶段</h2><p class="intro">先把核心任务闭环做出来，再增加运维与管理页面，避免一开始铺设过多静态页面。</p>
+<div class="roadmap">
+<div class="road"><strong>V1 · 工作台</strong><p>Dashboard、AI 对话、任务创建、只读系统状态。</p></div>
+<div class="road"><strong>V2 · 任务过程</strong><p>任务列表、任务详情、执行时间线、工具结果展示。</p></div>
+<div class="road"><strong>V3 · 安全审批</strong><p>审批中心、风险说明、Dry Run、操作确认。</p></div>
+<div class="road"><strong>V4 · 知识能力</strong><p>RAG 文档、Memory 条目、Skill 列表。</p></div>
+<div class="road"><strong>V5 · 管理能力</strong><p>Tool Registry 管理、工具权限与配置。</p></div>
+<div class="road"><strong>V6 · 可观测性</strong><p>Run Trace、Token 成本、错误和耗时分析。</p></div>
+<div class="road"><strong>V7 · 评测中心</strong><p>测试集、评测运行、指标对比和回归记录。</p></div>
+<div class="road"><strong>V8 · 体验完善</strong><p>搜索、筛选、导出、空状态、异常状态和响应式适配。</p></div>
+</div>
+</section>
+
+<section class="section" id="principles"><div class="eyebrow">UX &amp; SECURITY PRINCIPLES</div><h2>关键交互与安全原则</h2>
+<div class="grid" style="grid-template-columns:repeat(2,1fr)">
+<div class="panel"><h3 style="font-size:13px">状态必须可见</h3><p class="sub">区分排队、运行中、等待审批、已完成、失败、已取消；不能只显示一个模糊的“处理中”。</p></div>
+<div class="panel"><h3 style="font-size:13px">证据必须可追溯</h3><p class="sub">关键结论展示证据来源、采集时间和关联工具调用。</p></div>
+<div class="panel"><h3 style="font-size:13px">危险操作必须显式确认</h3><p class="sub">不使用默认勾选；清楚展示操作目标、参数和影响。</p></div>
+<div class="panel"><h3 style="font-size:13px">前后端权限双重校验</h3><p class="sub">前端隐藏按钮不是安全边界；后端 Harness 必须再次鉴权和校验。</p></div>
+<div class="panel"><h3 style="font-size:13px">执行过程可中断</h3><p class="sub">运行中可请求停止；审批等待可恢复；中断状态要持久化。</p></div>
+<div class="panel"><h3 style="font-size:13px">数据展示要脱敏</h3><p class="sub">命令输出、日志、环境变量和路径可能包含敏感信息，默认进行过滤和脱敏。</p></div>
+</div>
+</section>
+</div>
+</div>
+</div>
+</body></html>

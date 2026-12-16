@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AegisFlow｜Agent 17 个核心模块设计大纲</title>
+<style>
+:root{--bg:#f4f7fb;--paper:#fff;--ink:#182230;--muted:#637187;--line:#e1e7ef;--blue:#2457a7;--teal:#087f78;--soft:#edf4ff;--gold:#a66b13}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+header{background:linear-gradient(125deg,#142b4d,#2457a7 65%,#087f78);color:white;padding:54px 24px 46px}.hero,.wrap{max-width:1160px;margin:auto}.eyebrow{font-size:12px;letter-spacing:.16em;opacity:.8}.hero h1{font-size:clamp(30px,5vw,46px);line-height:1.2;margin:12px 0}.hero p{max-width:850px;color:#e1ebf8;font-size:17px}.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.chip{border:1px solid #ffffff55;border-radius:99px;padding:4px 11px;font-size:12px}
+.wrap{padding:28px 20px 70px}.layout{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;align-items:start}nav{position:sticky;top:16px;background:white;border:1px solid var(--line);border-radius:14px;padding:16px;max-height:calc(100vh - 32px);overflow:auto}nav b{display:block;margin-bottom:8px}nav a{display:block;text-decoration:none;color:#526175;padding:5px 7px;border-radius:7px;font-size:13px}nav a:hover{background:var(--soft);color:var(--blue)}
+main{min-width:0}.intro,.section,.callout{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:24px;margin-bottom:18px;box-shadow:0 8px 26px rgba(25,45,75,.055)}
+h2{font-size:24px;line-height:1.35;margin:0 0 14px}h3{font-size:18px;line-height:1.4;margin:0 0 8px;color:#203c63}p{margin:7px 0 12px}.lead{font-size:16px;color:#35445a}.muted{color:var(--muted)}.tag{display:inline-block;font-size:11px;font-weight:700;color:var(--blue);background:var(--soft);padding:3px 8px;border-radius:99px;margin-bottom:9px}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid var(--line);border-radius:11px;padding:15px;background:#fff}.card p{margin:0;color:#536174;font-size:14px}.num{font-size:11px;color:var(--teal);font-weight:700;letter-spacing:.07em;margin-bottom:5px}
+ul,ol{padding-left:22px;margin:8px 0 12px}li{margin:4px 0}.module{padding:17px 0;border-bottom:1px solid var(--line)}.module:last-child{border:0}.module-head{display:flex;gap:12px;align-items:flex-start}.n{flex:none;width:34px;height:34px;border-radius:9px;background:var(--soft);color:var(--blue);font-weight:800;display:grid;place-items:center}.module h3{margin:1px 0 3px}.question{font-size:13px;color:var(--teal);font-weight:650}.module ul{margin:8px 0 5px}.deliver{font-size:13px;background:#f2f8f7;border-left:3px solid var(--teal);padding:9px 12px;margin-top:9px;border-radius:0 7px 7px 0}
+table{width:100%;border-collapse:collapse;margin:13px 0;font-size:14px}th,td{padding:10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#f5f8fc;color:#31435b}code{background:#f0f3f8;border-radius:4px;padding:2px 5px;font-family:Consolas,monospace}
+.callout{border-left:4px solid var(--teal);background:#f3fbf9}.callout strong{color:#086b65}.diagram{border:1px solid var(--line);background:#fbfcfe;border-radius:12px;padding:17px;margin:15px 0}.node{max-width:700px;margin:7px auto;text-align:center;padding:11px;border:1px solid #d6e2f1;border-radius:9px;background:#edf4ff}.node.core{background:#eaf7f4;border:2px solid #54a99f}.arrow{text-align:center;color:#718096;line-height:1.1}.two{display:grid;grid-template-columns:1fr 1fr;gap:9px;max-width:700px;margin:auto}.two .node{width:100%}.flowgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.flowcard{border:1px solid var(--line);border-radius:10px;padding:13px}.flowcard b{display:block;color:#244c83}.flowcard span{font-size:13px;color:var(--muted)}
+footer{text-align:center;color:#718096;padding:25px;font-size:12px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}nav{position:static;max-height:none}.grid,.flowgrid{grid-template-columns:1fr}.intro,.section,.callout{padding:18px}}
+@media print{body{background:#fff}header{padding:28px}.wrap{padding:12px}.layout{display:block}nav{display:none}.intro,.section,.callout{box-shadow:none;break-inside:avoid}.module{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header><div class="hero">
+<div class="eyebrow">AEGISFLOW · AGENT ENGINEERING BLUEPRINT</div>
+<h1>Agent 17 个核心模块<br>设计大纲</h1>
+<p>从模块职责、关键设计点到模块协作关系，规划一套可以逐步手写实现的企业级 Agent 工程体系。</p>
+<div class="chips"><span class="chip">架构设计</span><span class="chip">数据结构</span><span class="chip">执行流程</span><span class="chip">异常治理</span><span class="chip">Python 实战</span></div>
+</div></header>
+<div class="wrap"><div class="layout">
+<nav><b>目录导航</b>
+<a href="#overview">总览：17 个模块</a><a href="#m1">01 LangGraph</a><a href="#m2">02 Agent Loop</a><a href="#m3">03 Runtime</a><a href="#m4">04 Harness</a><a href="#m5">05 Prompt</a><a href="#m6">06 Context</a><a href="#m7">07 Function Calling</a><a href="#m8">08 Tool（重点）</a><a href="#m9">09 MCP</a><a href="#m10">10 Skill</a><a href="#m11">11 RAG</a><a href="#m12">12 Memory</a><a href="#m13">13 Checkpoint</a><a href="#m14">14 SSE</a><a href="#m15">15 Evaluation</a><a href="#m16">16 Observability</a><a href="#m17">17 Cost Manager</a><a href="#relation">模块关系</a><a href="#order">学习与实现顺序</a>
+</nav>
+<main>
+<section class="intro" id="overview"><span class="tag">OVERVIEW</span><h2>一、17 个模块总览</h2>
+<p class="lead">项目统一使用 AegisFlow：个人电脑 AI 管家。Agent 接收用户目标，调查本机系统和开发环境，基于证据分析原因，并在权限、审批和审计约束下提出或执行修复。</p>
+<div class="grid">
+<div class="card"><div class="num">01–04 · EXECUTION CORE</div><h3>执行与治理</h3><p>LangGraph、Agent Loop、Runtime、Harness：负责流程编排、动态执行、生命周期和安全边界。</p></div>
+<div class="card"><div class="num">05–08 · MODEL &amp; TOOLS</div><h3>模型交互与工具执行</h3><p>Prompt、Context、Function Calling、Tool：负责模型指令、上下文、结构化调用和真实能力执行。</p></div>
+<div class="card"><div class="num">09–12 · EXTENSIBILITY &amp; KNOWLEDGE</div><h3>扩展与知识</h3><p>MCP、Skill、RAG、Memory：负责外部能力接入、专业流程、外部知识和跨任务经验。</p></div>
+<div class="card"><div class="num">13–17 · RELIABILITY &amp; OPERATIONS</div><h3>可靠性与运营</h3><p>Checkpoint、SSE、Evaluation、Observability、Cost Manager：负责恢复、实时交互、质量、追踪和成本。</p></div>
+</div>
+</section>
+
+<section class="section" id="m1"><span class="tag">01 · ORCHESTRATION</span><div class="module-head"><div class="n">01</div><div><h2>LangGraph｜工作流编排</h2><div class="question">核心问题：一个 Agent 任务应该按照什么流程执行？</div></div></div>
+<ol><li>State：如何设计 Agent 的全局状态。</li><li>Node：如何拆分 Planner、Investigator、Reviewer、Reporter。</li><li>Edge：节点之间如何流转。</li><li>Conditional Edge：如何根据结果决定下一步。</li><li>State 更新：多个节点如何读写状态。</li><li>多 Agent：什么时候需要多个 Agent，什么时候单 Agent 足够。</li><li>Human-in-the-Loop：如何暂停工作流等待用户审批。</li><li>Graph 编排：如何把调查、分析、修复和验证串联起来。</li></ol>
+<div class="deliver"><b>最终实现：</b>一个完整的故障调查 Graph。</div></section>
+
+<section class="section" id="m2"><span class="tag">02 · EXECUTION LOOP</span><div class="module-head"><div class="n">02</div><div><h2>Agent Loop｜Agent 执行循环</h2><div class="question">核心问题：模型如何不断思考、调用工具，直到完成任务？</div></div></div>
+<ol><li>Agent Loop 的基本结构。</li><li>模型请求与响应处理。</li><li>判断模型是否要求调用工具。</li><li>多个工具调用如何处理。</li><li>工具结果如何回填模型。</li><li>模型如何根据工具结果决定下一步。</li><li>最大循环次数、最大模型调用次数。</li><li>重复工具调用检测。</li><li>死循环检测与终止条件。</li><li>超时和中断处理。</li><li>Agent Loop 与 LangGraph 的关系。</li></ol>
+<div class="deliver"><b>最终实现：</b>手写一个具有最大步数、超时、异常处理和终止条件的 Agent Loop。</div></section>
+
+<section class="section" id="m3"><span class="tag">03 · LIFECYCLE</span><div class="module-head"><div class="n">03</div><div><h2>Runtime｜运行时管理</h2><div class="question">核心问题：一个 Agent 从启动到结束，整个运行过程由谁管理？</div></div></div>
+<ol><li>Agent Runtime 的整体架构。</li><li>Run 生命周期：Created、Running、Paused、Completed、Failed。</li><li>Run ID 与 Task ID 的关系。</li><li>Agent 初始化。</li><li>模型、Prompt、Tool 的加载。</li><li>Graph 启动与调度。</li><li>并发任务管理。</li><li>超时与取消。</li><li>暂停与恢复。</li><li>异常捕获与状态更新。</li><li>Runtime 与 LangGraph、Checkpoint 的关系。</li></ol>
+<div class="deliver"><b>最终实现：</b>AgentRunManager，能够启动、查询、暂停、恢复和结束 Agent Run。</div></section>
+
+<section class="section" id="m4"><span class="tag">04 · GOVERNANCE</span><div class="module-head"><div class="n">04</div><div><h2>Harness｜Agent 行为治理</h2><div class="question">核心问题：如何防止 Agent 做出不安全、不合理、超出授权范围的操作？</div></div></div>
+<ol><li>Harness 的整体架构。</li><li>工具白名单。</li><li>用户权限与工具权限。</li><li>工具参数校验。</li><li>工具风险分级。</li><li>只读操作与写操作隔离。</li><li>人工审批机制。</li><li>Token、时间、步数预算。</li><li>重复调用检测。</li><li>敏感操作拦截。</li><li>工具执行前检查与执行后审计。</li><li>Dry Run 模拟执行。</li><li>Harness 与 Tool、Runtime 的关系。</li></ol>
+<div class="deliver"><b>最终实现：</b>所有工具执行前必须经过 Harness，模型不能绕过安全检查直接执行本机操作。</div></section>
+
+<section class="section" id="m5"><span class="tag">05 · INSTRUCTIONS</span><div class="module-head"><div class="n">05</div><div><h2>Prompt｜提示词管理</h2><div class="question">核心问题：如何让不同任务中的模型按照预期工作？</div></div></div>
+<ol><li>System Prompt、User Prompt。</li><li>Planner Prompt、Investigator Prompt、Reviewer Prompt、Reporter Prompt。</li><li>Prompt 模板化。</li><li>动态变量注入。</li><li>Prompt 版本管理。</li><li>不同模型的 Prompt 适配。</li><li>Prompt 输出格式约束。</li><li>Prompt 效果测试与优化。</li></ol>
+<div class="deliver"><b>最终实现：</b>PromptManager，统一管理、加载、渲染和版本化 Prompt。</div></section>
+
+<section class="section" id="m6"><span class="tag">06 · CONTEXT ENGINEERING</span><div class="module-head"><div class="n">06</div><div><h2>Context｜上下文工程</h2><div class="question">核心问题：模型每次请求时，应该看到哪些信息？</div></div></div>
+<ol><li>Context 的整体结构。</li><li>System Context、Task Context、Conversation Context。</li><li>Plan Context、Tool Result Context。</li><li>RAG Context、Memory Context。</li><li>Context 优先级。</li><li>Token Budget。</li><li>历史消息裁剪。</li><li>对话摘要。</li><li>工具结果压缩。</li><li>上下文冲突处理。</li><li>Context Manager 实现。</li></ol>
+<div class="deliver"><b>最终实现：</b>ContextManager，根据当前 Agent 任务动态组装模型输入，而不是把所有历史消息直接塞给模型。</div></section>
+
+<section class="section" id="m7"><span class="tag">07 · STRUCTURED TOOL REQUEST</span><div class="module-head"><div class="n">07</div><div><h2>Function Calling｜函数调用机制</h2><div class="question">核心问题：模型如何告诉后端自己想调用哪个工具？</div></div></div>
+<ol><li>Function Calling 的工作原理。</li><li>Tool Schema 设计。</li><li>JSON Schema 参数定义。</li><li>模型如何生成工具调用请求。</li><li>单工具调用、多个工具调用、并行工具调用。</li><li>参数解析与校验。</li><li>无效工具名称处理。</li><li>无效参数处理。</li><li>工具调用结果回填。</li><li>Function Calling 与 Agent Loop 的关系。</li></ol>
+<div class="deliver"><b>最终实现：</b>模型返回结构化调用意图，后端解析并交给 Tool 执行。</div></section>
+
+<section class="section" id="m8"><span class="tag">08 · TOOL SYSTEM · DEEP DIVE</span><div class="module-head"><div class="n">08</div><div><h2>Tool｜工具系统（重点模块）</h2><div class="question">核心问题：Agent 如何安全、稳定、可扩展地调用真实 Python 能力？</div></div></div>
+<p>Tool 是 Agent 连接真实世界的执行边界。本模块不止写几个工具函数，而是设计完整的工具运行时。</p>
+<ol><li><b>Tool 架构设计：</b>Tool 在整体架构中的位置，Agent、Function Calling、Registry、Executor、Harness 如何协作。</li>
+<li><b>Tool Registry 注册表：</b>是否需要注册表、工具如何注册、自动发现、动态加载、元信息保存、重复注册处理。</li>
+<li><b>Tool Schema 设计：</b>工具名称、描述、参数 Schema、必填参数、默认值、参数校验和返回值结构。</li>
+<li><b>Tool Executor 执行器：</b>统一执行工具、异步工具、并发执行、超时控制。</li>
+<li><b>Tool Result 回填机制：</b>结果标准化、关联 Tool Call ID、回填 LLM、超长结果处理。</li>
+<li><b>Tool 异常类型设计：</b>参数错误、工具不存在、权限拒绝、执行超时、外部服务异常、系统异常。</li>
+<li><b>异常处理策略：</b>哪些错误回填 LLM 修正，哪些重试，哪些直接终止。</li>
+<li><b>Retry 重试机制：</b>最大重试次数、指数退避、随机抖动、可重试错误分类、幂等性判断。</li>
+<li><b>死循环与重复调用防护：</b>相同工具和参数重复调用、相同错误反复出现、持续无效调用的终止策略。</li>
+<li><b>Shell / Bash 与专用工具设计：</b>是否需要 Shell、何时允许、目录和命令限制、避免暴露万能 Shell。</li>
+<li><b>Tool 权限与安全控制：</b>只读/写入/危险操作分级、白名单、审批、参数范围、审计。</li>
+<li><b>Tool 结果与执行审计：</b>记录输入参数、执行耗时、输出摘要、异常、重试次数、Run ID 和调用链。</li></ol>
+<h3>工具类型的初步划分</h3>
+<table><thead><tr><th>工具类型</th><th>适用场景</th><th>设计原则</th></tr></thead><tbody>
+<tr><td>专用 Python Tool</td><td>查 CPU、内存、进程、端口</td><td>默认优先，参数和权限边界明确</td></tr>
+<tr><td>受限 Shell Tool</td><td>少量无法封装的开发命令</td><td>命令白名单、工作目录限制、超时和输出限制</td></tr>
+<tr><td>MCP Tool</td><td>接入独立工具服务</td><td>统一发现、调用和安全校验</td></tr>
+<tr><td>Remediation Tool</td><td>重启服务、修改配置</td><td>独立权限、人工审批、审计和回滚</td></tr>
+</tbody></table>
+<div class="callout"><b>设计原则：</b>常用能力优先做专用工具；Shell 作为受限补充能力；不向 LLM 暴露任意命令执行权限。</div>
+<div class="deliver"><b>最终实现：</b>Tool Registry + Tool Executor + 统一结果协议 + 异常分类 + Retry Policy + 防循环 + Harness 安全检查。</div></section>
+
+<section class="section" id="m9"><span class="tag">09 · TOOL CONNECTIVITY</span><div class="module-head"><div class="n">09</div><div><h2>MCP｜工具通信与接入</h2><div class="question">核心问题：如何把独立的外部工具能力接入 Agent？</div></div></div>
+<ol><li>MCP 架构。</li><li>MCP Host、Client、Server。</li><li>MCP Tools、Resources、Prompts。</li><li>MCP Server 如何开发。</li><li>MCP Client 如何连接。</li><li>工具发现与注册。</li><li>参数 Schema 转换。</li><li>MCP 工具执行与结果返回。</li><li>连接断开和异常处理。</li><li>MCP 权限与安全控制。</li><li>MCP 与本地 Python Tool 的关系。</li></ol>
+<div class="deliver"><b>最终实现：</b>一个本机 System MCP Server，向 Agent 提供系统信息、进程和端口查询能力。</div></section>
+
+<section class="section" id="m10"><span class="tag">10 · PROCEDURAL KNOWLEDGE</span><div class="module-head"><div class="n">10</div><div><h2>Skill｜专业能力封装</h2><div class="question">核心问题：如何让 Agent 掌握一套完整的专业处理流程？</div></div></div>
+<ol><li>Skill 的定义和作用。</li><li>Skill 文件结构。</li><li>Skill 描述与元信息。</li><li>Skill 如何匹配任务。</li><li>Skill 如何被发现和加载。</li><li>Skill 如何注入 Context。</li><li>Skill 如何指导 Agent 调用工具。</li><li>多 Skill 组合。</li><li>Skill 优先级和冲突。</li><li>Skill 版本管理。</li><li>Skill 效果评测。</li></ol>
+<div class="deliver"><b>最终实现：</b>Windows 性能排查 Skill、Python 环境排查 Skill、Docker 故障排查 Skill。</div></section>
+
+<section class="section" id="m11"><span class="tag">11 · KNOWLEDGE RETRIEVAL</span><div class="module-head"><div class="n">11</div><div><h2>RAG｜外部知识检索</h2><div class="question">核心问题：如何让 Agent 根据外部知识库回答和执行任务？</div></div></div>
+<ol><li>RAG 整体架构。</li><li>文档采集与解析。</li><li>Chunking 切片。</li><li>Embedding 向量化。</li><li>向量数据库。</li><li>向量检索。</li><li>关键词检索。</li><li>混合检索。</li><li>Rerank 重排序。</li><li>检索结果注入 Context。</li><li>来源引用。</li><li>RAG 质量评测。</li><li>知识库更新与删除。</li></ol>
+<div class="deliver"><b>最终实现：</b>一个本地故障排查知识库，能够检索 Windows、Python、Docker、Redis 等技术文档。</div></section>
+
+<section class="section" id="m12"><span class="tag">12 · LONG-TERM MEMORY</span><div class="module-head"><div class="n">12</div><div><h2>Memory｜长期记忆系统</h2><div class="question">核心问题：Agent 如何记住过去任务中的有用信息？</div></div></div>
+<ol><li>Memory 整体架构。</li><li>短期记忆与长期记忆。</li><li>用户偏好记忆。</li><li>项目信息记忆。</li><li>历史任务记忆。</li><li>经验记忆。</li><li>记忆提取。</li><li>记忆筛选与准入。</li><li>记忆存储。</li><li>记忆检索。</li><li>记忆更新与冲突。</li><li>记忆过期与遗忘。</li><li>记忆可信度。</li><li>Memory 与 RAG 的区别。</li></ol>
+<div class="deliver"><b>最终实现：</b>Agent 能记住开发环境、项目目录、常见故障和经过验证的解决方案。</div></section>
+
+<section class="section" id="m13"><span class="tag">13 · STATE PERSISTENCE</span><div class="module-head"><div class="n">13</div><div><h2>Checkpoint｜状态保存与恢复</h2><div class="question">核心问题：Agent 执行到一半中断，如何接着执行？</div></div></div>
+<ol><li>Checkpoint 的工作原理。</li><li>LangGraph State 保存。</li><li>Checkpoint ID。</li><li>Thread ID。</li><li>数据持久化。</li><li>任务暂停。</li><li>任务恢复。</li><li>Human-in-the-Loop。</li><li>崩溃恢复。</li><li>重复执行防护。</li><li>Checkpoint 清理与版本兼容。</li></ol>
+<div class="deliver"><b>最终实现：</b>Agent 等待用户审批时保存状态，用户批准后从中断节点继续运行，而不是重新调查一遍。</div></section>
+
+<section class="section" id="m14"><span class="tag">14 · STREAMING UX</span><div class="module-head"><div class="n">14</div><div><h2>SSE｜实时流式交互</h2><div class="question">核心问题：Agent 执行任务时，前端如何实时看到进度？</div></div></div>
+<ol><li>SSE 工作原理。</li><li>FastAPI StreamingResponse。</li><li>SSE 事件格式。</li><li>Token 流式输出。</li><li>工具调用事件。</li><li>工具执行结果事件。</li><li>Agent 节点状态事件。</li><li>审批事件。</li><li>任务完成和失败事件。</li><li>前端断线重连。</li><li>事件持久化。</li><li>SSE 与 WebSocket 的区别。</li></ol>
+<div class="deliver"><b>最终实现：</b>前端实时展示 Agent 正在调查什么、调用了什么工具、得到了什么结果。</div></section>
+
+<section class="section" id="m15"><span class="tag">15 · QUALITY ASSURANCE</span><div class="module-head"><div class="n">15</div><div><h2>Evaluation｜Agent 评测体系</h2><div class="question">核心问题：如何判断 Agent 是否真的做对了？</div></div></div>
+<ol><li>Evaluation 整体架构。</li><li>测试集设计。</li><li>测试场景构建。</li><li>工具选择准确率。</li><li>工具参数准确率。</li><li>根因判断准确率。</li><li>证据覆盖率。</li><li>RAG Recall@K、MRR 等指标。</li><li>任务成功率。</li><li>安全越权率。</li><li>自动化评测与人工评测。</li><li>Prompt 回归测试。</li><li>模型更换后的对比评测。</li></ol>
+<div class="deliver"><b>最终实现：</b>建立固定故障测试集，每次修改 Agent 后都能验证能力有没有退化。</div></section>
+
+<section class="section" id="m16"><span class="tag">16 · TELEMETRY</span><div class="module-head"><div class="n">16</div><div><h2>Observability｜可观测性</h2><div class="question">核心问题：Agent 为什么这样执行？哪里出错？耗费了多少时间？</div></div></div>
+<ol><li>Logging 日志设计。</li><li>Metrics 指标设计。</li><li>Tracing 链路追踪。</li><li>Agent Run Trace。</li><li>LLM Generation 记录。</li><li>Tool Span 记录。</li><li>RAG 检索记录。</li><li>错误与异常记录。</li><li>Token 使用记录。</li><li>执行耗时统计。</li><li>日志关联 ID。</li><li>敏感信息脱敏。</li><li>Agent 执行过程回放。</li></ol>
+<div class="deliver"><b>最终实现：</b>输入一个 Run ID，就能追踪这次 Agent 从用户请求到最终报告的完整执行过程。</div></section>
+
+<section class="section" id="m17"><span class="tag">17 · RESOURCE CONTROL</span><div class="module-head"><div class="n">17</div><div><h2>Cost Manager｜成本管理</h2><div class="question">核心问题：如何防止 Agent 因反复思考、调用模型和塞入过多上下文而浪费资源？</div></div></div>
+<ol><li>Token 统计。</li><li>Input Token 与 Output Token。</li><li>每次模型调用成本。</li><li>单次 Agent Run 预算。</li><li>最大模型调用次数。</li><li>最大 Agent Loop 步数。</li><li>最大运行时间。</li><li>模型路由。</li><li>上下文压缩。</li><li>Prompt 缓存。</li><li>RAG 检索数量控制。</li><li>工具结果缓存。</li><li>重试成本控制。</li><li>单任务总成本统计。</li></ol>
+<div class="deliver"><b>最终实现：</b>每个任务有明确的 Token、调用次数和时间预算，达到上限时安全停止或请求用户决策。</div></section>
+
+<section class="section" id="relation"><span class="tag">ARCHITECTURE RELATIONSHIPS</span><h2>二、17 个模块之间的整体关系</h2>
+<p>这 17 个模块不是互相独立的 17 个功能，而是围绕一次 Agent Run 协作。</p>
+<div class="diagram">
+<div class="node"><b>Runtime</b><br><small>管理一次 Agent Run</small></div><div class="arrow">↓</div>
+<div class="node"><b>LangGraph</b><br><small>组织工作流与节点跳转</small></div><div class="arrow">↓</div>
+<div class="node core"><b>Agent Loop</b><br><small>模型推理 → 工具调用 → 结果回填 → 再次推理</small></div><div class="arrow">↓</div>
+<div class="two"><div class="node">Prompt<br><small>告诉模型怎么做</small></div><div class="node">Context<br><small>提供模型需要的信息</small></div><div class="node">RAG / Memory<br><small>知识和历史经验</small></div><div class="node">Skill<br><small>专业操作流程</small></div></div>
+<div class="arrow">↓</div><div class="node"><b>Function Calling</b><br><small>模型提出结构化工具调用请求</small></div><div class="arrow">↓</div>
+<div class="node core"><b>Harness + Tool Registry</b><br><small>安全检查、权限验证、参数验证、审批</small></div><div class="arrow">↓</div>
+<div class="two"><div class="node">Python Tools<br><small>本机专用工具</small></div><div class="node">MCP Tools<br><small>标准化外部工具</small></div></div>
+<div class="arrow">↓</div><div class="node"><b>Tool Result → Agent Loop → LLM</b><br><small>执行结果回填，模型决定下一步</small></div>
+</div>
+<h3>贯穿整个执行过程的基础能力</h3>
+<div class="flowgrid">
+<div class="flowcard"><b>Harness</b><span>安全治理与执行约束</span></div><div class="flowcard"><b>Checkpoint</b><span>状态保存与恢复</span></div><div class="flowcard"><b>SSE</b><span>实时事件推送</span></div><div class="flowcard"><b>Evaluation</b><span>质量评测与回归</span></div><div class="flowcard"><b>Observability</b><span>执行链路追踪</span></div><div class="flowcard"><b>Cost Manager</b><span>预算与资源控制</span></div></div>
+</section>
+
+<section class="section" id="order"><span class="tag">IMPLEMENTATION ROADMAP</span><h2>三、推荐学习与实现顺序</h2>
+<p>不必完全按照图片顺序机械学习，应按模块依赖关系推进。每个模块都要回答四个问题：架构放在哪里、输入输出数据是什么、正常流程如何执行、异常时如何处理。</p>
+<table><thead><tr><th>顺序</th><th>模块</th><th>阶段目标</th></tr></thead><tbody>
+<tr><td>1</td><td>Tool</td><td>先把工具执行体系设计正确</td></tr><tr><td>2</td><td>Function Calling</td><td>让模型能够提出结构化工具调用</td></tr><tr><td>3</td><td>Agent Loop</td><td>实现动态调用与结果回填</td></tr><tr><td>4</td><td>Prompt / Context</td><td>管理模型指令与上下文</td></tr><tr><td>5</td><td>LangGraph</td><td>把执行过程编排成工作流</td></tr><tr><td>6</td><td>Runtime</td><td>管理完整运行生命周期</td></tr><tr><td>7</td><td>Harness</td><td>建立统一安全治理</td></tr><tr><td>8</td><td>Checkpoint</td><td>支持暂停与恢复</td></tr><tr><td>9</td><td>MCP</td><td>扩展工具接入方式</td></tr><tr><td>10</td><td>Skill</td><td>封装专业任务流程</td></tr><tr><td>11</td><td>RAG / Memory</td><td>建立知识与长期记忆</td></tr><tr><td>12</td><td>SSE</td><td>实现实时交互</td></tr><tr><td>13</td><td>Evaluation</td><td>验证 Agent 质量</td></tr><tr><td>14</td><td>Observability</td><td>追踪执行过程</td></tr><tr><td>15</td><td>Cost Manager</td><td>控制成本与资源</td></tr>
+</tbody></table>
+<div class="callout"><b>核心设计原则：</b>先建立一个可运行、可验证的最小闭环，再逐步引入编排、治理、知识、恢复、评测和优化。尤其 Tool 是 Agent 连接真实世界的执行边界，后续 Function Calling、Agent Loop、Harness 和 MCP 都会围绕它展开。</div>
+</section>
+</main></div></div>
+<footer>AegisFlow · Agent 17 个核心模块设计大纲</footer>
+</body></html>

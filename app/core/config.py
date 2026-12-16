@@ -1,0 +1,15 @@
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    llm_api_key: str = ""
+    llm_base_url: str = "https://open.bigmodel.cn/api/paas/v4/"
+    llm_model: str = "glm-5.3"
+    agent_max_steps: int = 12
+    database_url: str = "sqlite:///aegisflow.db"
+    log_level: str = "INFO"
+
+    model_config = {"env_file": ".env"}
+
+
+settings = Settings()

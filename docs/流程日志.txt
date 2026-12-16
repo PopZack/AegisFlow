@@ -1,0 +1,220 @@
+第一个文件：`pyproject.toml`
+[project] 标记“项目元信息”区块
+name = "aegisflow"   包管理器识别项目的唯一标识
+version = "0.1.0"  声明项目版本号`0.1.0`
+description = "AegisFlow - 个人电脑 AI 管家（本机只读 Agent）"   说明项目用途 
+requires-python = ">=3.12"   声明项目要求 Python 3.12 或更高版本，落实你之前批准的“uv + Python 3.12”决定
+dependencies = [  开启运行时依赖列表区块。接下逐个写入依赖
+    "fastapi>=0.115",   Web 框架，提供 API 接口与 Pydantic 校验
+    "uvicorn>=0.32",   ASGI 服务器，启动和运行 FastAPI 应用
+    "pydantic-settings>=2.6",   配置管理库，从 .env 读取 API Key、模型名等配置
+    "openai>=1.60",   OpenAI SDK，改 base_url 接入智谱 GLM 兼容接口
+    "psutil>=6.1",   系统信息库，读取 CPU/内存/磁盘/进程，只读工具的实现基础
+    "sqlalchemy>=2.0",   ORM 库，操作 SQLite，定义 4 张表
+]  关闭依赖列表
+[dependency-groups]  开发依赖组区块（uv 标准写法），只装在开发环境
+dev = [  dev 依赖组列表开始
+    "pytest>=8.3",   测试框架，运行单元测试
+    "httpx>=0.28",   HTTP 客户端，FastAPI TestClient 底层依赖
+]  关闭 dev 依赖列表，pyproject.toml 完成
+
+第二个文件：`.env.example`
+# AegisFlow 环境变量模板：复制为 .env 并填入真实值，.env 不入库   注释，说明文件用途
+LLM_API_KEY=your-api-key-here   LLM API Key 配置项，填智谱 API Key
+LLM_BASE_URL=https://open.bigmodel.cn/api/paas/v4/   智谱 OpenAI 兼容接口地址
+LLM_MODEL=glm-5.3   模型名配置项，按用户指定的 GLM-5.3
+AGENT_MAX_STEPS=12   Agent Loop 最大步数，防无限循环
+DATABASE_URL=sqlite:///aegisflow.db   SQLite 连接串，4 张表存这里
+LOG_LEVEL=INFO   日志级别，调试可改 DEBUG，.env.example 完成
+
+包结构：9 个空 __init__.py（app / core / db / api / api.routers / api.schemas / agent / tools / llm），使目录成为可导入的 Python 包
+
+第三个文件：`app/core/config.py`
+from pydantic_settings import BaseSettings   导入配置基类，继承后自动读环境变量和 .env
+class Settings(BaseSettings):   定义配置类，字段与 .env 变量一一对应
+    llm_api_key: str = ""   API Key 字段，默认空串，未配置也能启动
+    llm_base_url: str = "https://open.bigmodel.cn/api/paas/v4/"   接口地址，默认智谱，换供应商只改 .env
+    llm_model: str = "glm-5.3"   模型名字段，默认 glm-5.3
+    agent_max_steps: int = 12   最大步数字段，int 类型，填错启动即报校验错误
+    database_url: str = "sqlite:///aegisflow.db"   数据库连接串，默认 SQLite 本地文件
+    log_level: str = "INFO"   日志级别字段，默认 INFO
+    model_config = {"env_file": ".env"}   指定从 .env 读配置，文件不存在用默认值
+settings = Settings()   模块级单例，全项目共用同一份配置，config.py 完成
+
+第四个文件：`app/core/logging.py`
+import logging   导入标准库日志模块，零依赖
+from app.core.config import settings   导入配置单例，日志级别从 .env 读取
+def setup_logging() -> None:   日志初始化函数，应用启动时调用一次
+    logging.basicConfig(   配置根日志器
+        level=settings.log_level,   日志级别从配置读取
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",   日志格式：时间+级别+模块名+消息
+    )   关闭调用，logging.py 完成
+
+第五个文件：`app/db/database.py`
+from sqlalchemy import create_engine   导入引擎创建函数，数据库连接核心对象
+from sqlalchemy.orm import sessionmaker   导入会话工厂，Session 是数据库操作工作单元
+from app.core.config import settings   导入配置单例，连接串从 .env 读取
+engine = create_engine(   创建数据库引擎（模块级单例），管理连接池
+    settings.database_url,   传入连接串，默认 sqlite:///aegisflow.db
+    connect_args={"check_same_thread": False},   SQLite 专用参数，允许 FastAPI 多线程使用连接
+)   关闭调用，引擎创建完成
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)   会话工厂：绑定引擎、禁隐式刷新、提交后对象可访问，database.py 完成
+
+第六个文件：`app/db/models.py`
+from datetime import datetime, timezone   导入日期时间和时区，时间戳统一用 UTC
+from sqlalchemy import DateTime, Integer, String, Text   导入列类型：时间/整数/字符串/长文本
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column   导入 SQLAlchemy 2.0 ORM 三件套
+def utc_now() -> datetime:   UTC 时间函数，作为所有表时间戳默认值（utcnow 已弃用）
+    return datetime.now(timezone.utc)   返回当前 UTC 时间（带时区）
+class Base(DeclarativeBase):   ORM 声明基类，所有表模型继承它
+    pass   空类体占位
+class Task(Base):   tasks 表模型——用户提交的调查任务
+    __tablename__ = "tasks"   指定数据库表名
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)   任务 ID，UUID 字符串，代码生成
+    request: Mapped[str] = mapped_column(Text)   用户原始请求文本，不限长度
+    status: Mapped[str] = mapped_column(String(20), default="pending")   任务状态：pending/running/completed/failed
+    result: Mapped[str | None] = mapped_column(Text, nullable=True)   任务最终结果（调查报告），完成前为空
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   创建时间，默认当前 UTC
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   完成时间，未完成为空，Task 表完成
+class AgentRun(Base):   agent_runs 表模型——一次 Agent 执行实例，Task 可重跑多次
+    __tablename__ = "agent_runs"   指定数据库表名
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)   Run ID，UUID 字符串，主键
+    task_id: Mapped[str] = mapped_column(String(36), index=True)   关联 Task ID，加索引加快按任务查询
+    model: Mapped[str] = mapped_column(String(50))   本次 Run 使用的模型名，便于成本分析和对比评测
+    status: Mapped[str] = mapped_column(String(20), default="running")   Run 状态：running/completed/failed，创建即执行
+    token_usage: Mapped[int] = mapped_column(Integer, default=0)   Token 总消耗，默认 0，用于成本统计
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   Run 创建时间，AgentRun 表完成
+class Evidence(Base):   evidence 表模型——调查证据，工具收集的真实系统数据
+    __tablename__ = "evidence"   指定数据库表名
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)   证据 ID，整数自增主键
+    run_id: Mapped[str] = mapped_column(String(36), index=True)   关联 Run ID，加索引
+    source: Mapped[str] = mapped_column(String(100))   证据来源（工具名），让报告可追溯
+    content: Mapped[str] = mapped_column(Text)   证据内容，工具返回的 JSON 数据
+    observed_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   证据采集时间，Evidence 表完成
+class ToolCall(Base):   tool_calls 表模型——工具调用轨迹，最后一张表
+    __tablename__ = "tool_calls"   指定数据库表名
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)   调用 ID，整数自增主键
+    run_id: Mapped[str] = mapped_column(String(36), index=True)   关联 Run ID，加索引
+    tool_name: Mapped[str] = mapped_column(String(100))   工具名
+    args_json: Mapped[str] = mapped_column(Text)   调用参数 JSON，V1 存完整参数便于调试
+    status: Mapped[str] = mapped_column(String(20), default="ok")   调用状态：ok/error
+    result: Mapped[str] = mapped_column(Text)   工具返回结果 JSON
+    duration_ms: Mapped[int] = mapped_column(Integer, default=0)   执行耗时（毫秒），用于性能分析
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   调用时间，models.py 完成（4 张表全部完成）
+
+第七个文件：`app/tools/registry.py`
+from dataclasses import dataclass   导入 dataclass 装饰器，自动生成构造方法
+from typing import Any, Callable   导入类型注解：Any 用于 schema 字典，Callable 用于处理函数
+@dataclass   装饰器，标记下面的类为数据类
+class ToolDefinition:   工具定义类——每个工具的元信息载体
+    name: str   工具名，全局唯一标识
+    description: str   工具描述，告诉模型能做什么、何时用
+    input_schema: dict[str, Any]   参数 JSON Schema，模型据此生成调用参数
+    handler: Callable[..., Any]   工具处理函数，真正执行的 Python 函数
+    is_read_only: bool = True   只读标记，默认 True，V1 全部只读（R0 级）
+class ToolRegistry:   工具注册中心——白名单机制，注册后才能被调用
+    def __init__(self) -> None:   构造方法，初始化内部工具字典
+        self._tools: dict[str, ToolDefinition] = {}   内部工具字典，键为工具名，下划线表示内部属性
+    def register(self, tool: ToolDefinition) -> None:   注册方法，工具可被调用的唯一入口
+        if tool.name in self._tools:   检查工具名是否已注册，重复注册是配置错误
+            raise ValueError(f"工具已注册: {tool.name}")   重复注册抛错，防止同名工具互相覆盖
+        self._tools[tool.name] = tool   通过检查后存入字典，完成注册
+    def get(self, name: str) -> ToolDefinition | None:   按名称查找工具，找不到返回 None 不抛错
+        return self._tools.get(name)   用字典 get 方法查找，不存在自然返回 None
+    def list_openai_tools(self) -> list[dict[str, Any]]:   把工具转成 OpenAI function calling 格式清单
+        return [   开始构建返回列表（列表推导式）
+            {   每个工具的 OpenAI 格式字典开始
+                "type": "function",   OpenAI 工具类型固定为 function
+                "function": {   function 字段开始，含 name/description/parameters
+                    "name": t.name,   工具名
+                    "description": t.description,   工具描述
+                    "parameters": t.input_schema,   参数 schema
+                },   关闭 function 字典
+            }   关闭每个工具的字典
+            for t in self._tools.values()   列表推导式循环，遍历所有注册工具
+        ]   关闭列表推导式，方法完成
+registry = ToolRegistry()   模块级单例，全项目共用同一注册中心，registry.py 完成
+
+第八个文件：`app/tools/readonly.py`
+import os   标准库 os，读取 VIRTUAL_ENV 判断虚拟环境
+import platform   标准库 platform，读取操作系统和 Python 版本
+import sys   标准库 sys，读取 Python 解释器路径
+import psutil   第三方库 psutil，读取 CPU/内存/磁盘/进程/网络，只读工具核心库
+from app.tools.registry import ToolDefinition, registry   导入工具定义类和注册中心单例
+def get_system_metrics() -> dict:   工具1处理函数：读取 CPU/内存使用率和操作系统信息
+    mem = psutil.virtual_memory()   读取内存信息（总量/已用/百分比）
+    return {   开始构建返回的指标字典
+        "cpu_percent": psutil.cpu_percent(interval=1),   CPU 使用率，采样 1 秒取真实均值
+        "memory_percent": mem.percent,   内存使用百分比
+        "memory_used_gb": round(mem.used / 1024**3, 2),   已用内存 GB，保留两位小数
+        "memory_total_gb": round(mem.total / 1024**3, 2),   总内存 GB
+        "os": f"{platform.system()} {platform.release()}",   操作系统信息
+    }   关闭指标字典，工具1完成
+def list_processes(sort_by: str = "cpu", limit: int = 10) -> list[dict]:   工具2处理函数：列出进程，按 CPU/内存排序取前 N 个
+    procs = []   进程信息列表，收集所有进程数据
+    for p in psutil.process_iter(["pid", "name", "cpu_percent", "memory_percent"]):   遍历进程，只取 4 个字段避免拖慢
+        procs.append(p.info)   把每个进程的信息字典加入列表
+    key = "cpu_percent" if sort_by == "cpu" else "memory_percent"   根据参数选排序字段，防传错值崩溃
+    procs.sort(key=lambda x: x.get(key) or 0, reverse=True)   按选定字段降序排序，or 0 处理 None 值
+    return procs[:limit]   返回前 limit 个进程，工具2完成
+def get_disk_usage(path: str = "C:\\") -> dict:   工具3处理函数：读取指定路径磁盘使用情况，默认 C 盘
+    du = psutil.disk_usage(path)   读取指定路径的磁盘使用数据
+    return {   开始构建磁盘使用信息字典
+        "path": path,   返回查询的路径
+        "total_gb": round(du.total / 1024**3, 2),   磁盘总容量 GB
+        "used_gb": round(du.used / 1024**3, 2),   磁盘已用容量 GB
+"free_gb": round(du.free / 1024**3, 2),   磁盘剩余容量（GB），判断磁盘空间不足的关键指标
+"percent": du.percent,   磁盘使用率百分比，psutil 直接提供，模型一眼判断磁盘紧张程度
+}   关闭返回字典，工具3（磁盘使用查询）完成
+def list_listening_ports() -> list[dict]:   工具4处理函数：列出本机所有监听端口（端口号/PID/进程名），排查端口占用和可疑服务
+    ports = []   结果列表，收集所有监听端口的信息字典
+    for c in psutil.net_connections(kind="inet"):   遍历本机所有 IPv4/IPv6 网络连接
+        if c.status == psutil.CONN_LISTEN:   只保留监听状态的连接，排除已连接/等待等其他状态
+            try:   查进程名时进程可能刚好退出抛 NoSuchProcess，try 包住防崩溃
+                name = psutil.Process(c.pid).name() if c.pid else ""   按 PID 查进程名，PID 为空返回空串
+            except psutil.NoSuchProcess:   捕获进程已退出异常，与 try 配对
+                name = ""   进程已退出时进程名置空串，保证 name 变量始终有值
+            ports.append({"port": c.laddr.port, "pid": c.pid, "process": name})   监听端口加入结果列表：端口号/PID/进程名
+    return ports   返回所有监听端口列表，工具4（监听端口查询）完成
+def inspect_python_env() -> dict:   工具5处理函数：检查当前 Python 环境（版本/解释器路径/虚拟环境），诊断环境问题
+    return {   开始构建返回的 Python 环境信息字典
+        "python_version": platform.python_version(),   当前 Python 解释器版本号，环境诊断基础信息
+        "executable": sys.executable,   Python 解释器完整路径，判断用的是系统 Python 还是虚拟环境
+        "virtual_env": os.environ.get("VIRTUAL_ENV", ""),   虚拟环境路径，空串说明跑在系统 Python
+    }   关闭返回字典，工具5（Python 环境检查）完成，5 个工具处理函数全部完成
+registry.register(ToolDefinition(   注册区块开始：把工具1（get_system_metrics）登记进注册中心
+    name="get_system_metrics",   工具唯一标识，模型 function calling 按此名调用
+    description="获取当前系统的 CPU 使用率、内存使用率和操作系统信息",   工具描述，告诉模型能做什么、何时用
+    input_schema={},   工具1无参数，空 schema 告诉模型不需传参
+    handler=get_system_metrics,   绑定处理函数，模型调用时真正执行的代码
+))   关闭 ToolDefinition 构造和 register 调用，工具1注册完成
+registry.register(ToolDefinition(   注册工具2（list_processes）
+    name="list_processes",   工具2唯一标识
+    description="列出当前运行的进程，可按 CPU 或内存排序，返回前 N 个",   工具描述，说明排序和数量限制能力
+    input_schema={   工具2参数 JSON Schema 开始，定义 sort_by 和 limit 两个参数
+        "type": "object",   声明参数整体是 JSON 对象，function calling 标准写法
+        "properties": {   properties 字段开始，逐个定义参数
+            "sort_by": {"type": "string", "enum": ["cpu", "memory"]},   排序字段参数，枚举限定 cpu/memory 防传错
+            "limit": {"type": "integer"},   返回数量参数，整数类型，处理函数默认 10
+        },   关闭 properties 字典，两个参数定义完毕
+    },   关闭 input_schema 字典，工具2参数 schema 完成
+    handler=list_processes,   绑定工具2处理函数
+))   关闭构造和 register 调用，工具2注册完成
+registry.register(ToolDefinition(   注册工具3（get_disk_usage）
+    name="get_disk_usage",   工具3唯一标识
+    description="读取指定路径所在磁盘的容量、已用、剩余和使用率，默认 C 盘",   工具描述，说明可指定路径
+    input_schema={   工具3参数 JSON Schema 开始，定义 path 参数
+        "type": "object",   声明参数整体是 JSON 对象
+        "properties": {   properties 字段开始，定义 path 参数
+            "path": {"type": "string"},   磁盘路径参数，字符串类型，处理函数默认 C:\
+        },   关闭 properties 字典，path 参数定义完毕
+    },   关闭 input_schema 字典，工具3参数 schema 完成
+    handler=get_disk_usage,   绑定工具3处理函数
+))   关闭构造和 register 调用，工具3注册完成
+registry.register(ToolDefinition(   注册工具4（list_listening_ports）
+    name="list_listening_ports",   工具4唯一标识
+    description="列出本机所有监听端口及其对应进程，用于排查端口占用和可疑服务",   工具描述，点明端口占用排查和安全审计用途
+    input_schema={},   工具4无参数，空 schema
+    handler=list_listening_ports,   绑定工具4处理函数
+))   关闭构造和 register 调用，工具4注册完成
+【Git 提交】提交 V1 骨架进度：配置/日志/四表模型/注册中心/5个工具函数（注册完成 4/5），下次从工具5注册继续

@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AegisFlow｜个人电脑 AI 管家 - 架构与模块设计方案</title>
+<style>
+:root{--bg:#f4f7fb;--paper:#fff;--ink:#182230;--muted:#627084;--line:#e2e8f0;--blue:#2457a7;--teal:#087f78;--soft:#edf4ff;--soft2:#eaf7f4;--shadow:0 8px 28px rgba(25,45,75,.07)}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+header{background:linear-gradient(125deg,#142b4d,#2457a7 65%,#087f78);color:#fff;padding:56px 24px 48px}
+.hero,.wrap{max-width:1120px;margin:auto}.eyebrow{font-size:12px;letter-spacing:.16em;text-transform:uppercase;opacity:.8}.hero h1{font-size:clamp(30px,5vw,46px);line-height:1.2;margin:12px 0}.hero p{max-width:800px;color:#e1ebf8;font-size:17px;margin:14px 0 0}.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:22px}.chip{border:1px solid #ffffff55;border-radius:99px;padding:5px 11px;font-size:12px}
+.wrap{padding:28px 20px 70px}.layout{display:grid;grid-template-columns:245px minmax(0,1fr);gap:26px;align-items:start}
+nav{position:sticky;top:18px;background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:var(--shadow);max-height:calc(100vh - 36px);overflow:auto}
+nav strong{display:block;margin-bottom:9px}nav a{display:block;color:#526175;text-decoration:none;padding:6px 8px;border-radius:7px;font-size:13px}nav a:hover{background:var(--soft);color:var(--blue)}
+main{min-width:0}.intro,.section,.callout{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:25px;margin-bottom:18px;box-shadow:var(--shadow)}
+h2{font-size:24px;margin:0 0 15px;line-height:1.35}h3{font-size:18px;margin:22px 0 7px;color:#203c63}p{margin:8px 0 13px}.lead{font-size:16px;color:#35445a}.muted{color:var(--muted)}.tag{display:inline-block;font-size:11px;font-weight:700;color:var(--blue);background:var(--soft);padding:3px 8px;border-radius:99px;margin-bottom:8px}
+.diagram{border:1px solid var(--line);border-radius:12px;padding:18px;background:#fbfcfe;margin:16px 0}.layer{padding:13px 16px;border-radius:10px;text-align:center;margin:8px auto;max-width:780px;border:1px solid #d6e2f1;background:#edf4ff}.layer.core{background:#eaf7f4;border:2px solid #54a99f}.layer small{display:block;color:#526175;margin-top:3px}.arrow{text-align:center;color:#718096;font-size:20px;line-height:1.2}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.card{border:1px solid var(--line);border-radius:11px;padding:15px;background:#fff}.card h3{margin:0 0 7px;font-size:16px}.card p{margin:0;color:#536174;font-size:14px}.card .num{font-size:11px;color:var(--teal);font-weight:700;letter-spacing:.06em}
+table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}th,td{border-bottom:1px solid var(--line);padding:10px 11px;text-align:left;vertical-align:top}th{background:#f5f8fc;color:#31435b}code{background:#f0f3f8;border-radius:4px;padding:2px 5px;font-family:Consolas,monospace;font-size:.92em}
+ol,ul{padding-left:22px}li{margin:5px 0}.callout{border-left:4px solid var(--teal);background:#f3fbf9}.callout strong{color:#086b65}
+.steps{counter-reset:step}.step{display:grid;grid-template-columns:38px 1fr;gap:12px;margin:14px 0}.step b{width:34px;height:34px;border-radius:10px;background:var(--soft);color:var(--blue);display:grid;place-items:center}.step h3{margin:0 0 4px}.step p{margin:0;color:#536174}
+.version{display:grid;grid-template-columns:58px 1fr;gap:12px;padding:13px 0;border-bottom:1px solid var(--line)}.version:last-child{border:0}.vnum{background:#edf4ff;color:var(--blue);font-weight:800;border-radius:9px;display:grid;place-items:center;height:42px}
+footer{text-align:center;color:#718096;padding:25px;font-size:12px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}nav{position:static;max-height:none}.grid{grid-template-columns:1fr}.intro,.section,.callout{padding:19px}}
+@media print{body{background:#fff}header{padding:28px}.wrap{padding:15px}.layout{display:block}nav{display:none}.intro,.section,.callout{box-shadow:none;break-inside:avoid}.section{break-before:auto}a{color:inherit}}
+</style>
+</head>
+<body>
+<header><div class="hero">
+<div class="eyebrow">PROJECT ARCHITECTURE · MODULE DESIGN</div>
+<h1>AegisFlow<br>个人电脑 AI 管家</h1>
+<p>AI IT 事件调查与自动处置平台｜架构分层、模块职责、设计思路与端到端执行链路</p>
+<div class="chips"><span class="chip">FastAPI</span><span class="chip">LangGraph</span><span class="chip">Agent Loop</span><span class="chip">Runtime &amp; Harness</span><span class="chip">MCP / Skill</span><span class="chip">RAG / Memory</span><span class="chip">SSE / Evaluation</span></div>
+</div></header>
+<div class="wrap"><div class="layout">
+<nav><strong>目录导航</strong>
+<a href="#overview">01 总体架构</a><a href="#backend">02 后端六层架构</a><a href="#agent">03 Agent Platform 模块</a><a href="#local">04 本机工具模块</a><a href="#business">05 任务与数据模块</a><a href="#flow">06 端到端执行链路</a><a href="#compare">07 概念边界</a><a href="#roadmap">08 V1–V8 开发顺序</a>
+</nav>
+<main>
+<section class="intro" id="overview"><span class="tag">01 · SYSTEM DESIGN</span><h2>一、总体架构怎么设计</h2>
+<p class="lead">核心思路：把它做成一个运行在自己 Windows 电脑上的 AI 运维系统。AI 负责理解问题、制定调查计划、分析证据和提出修复方案；Python 后端负责读取电脑状态、执行工具；Runtime 管理任务生命周期；Harness 负责权限、安全、审批和执行约束。</p>
+<div class="diagram">
+<div class="layer"><b>前端交互层</b><small>电脑状态 · Agent 工作台 · 调查报告 · 人工审批</small></div><div class="arrow">↓</div>
+<div class="layer"><b>API 接入层</b><small>FastAPI · Router · Schema · SSE · 身份认证</small></div><div class="arrow">↓</div>
+<div class="layer"><b>Application 业务层</b><small>TaskService · RunService · ApprovalService · ReportService</small></div><div class="arrow">↓</div>
+<div class="layer core"><b>Agent Platform 核心层</b><small>LangGraph · Agent Loop · Runtime · Harness · Prompt · Context · Tool Registry · Skill · RAG · Memory</small></div><div class="arrow">↓</div>
+<div class="grid"><div class="layer"><b>本机能力层</b><small>Python Tools · MCP Server · Windows API · psutil · Docker</small></div><div class="layer"><b>基础设施层</b><small>LLM · SQLite · Redis · Vector DB · Observability</small></div></div>
+</div>
+<p>总体分为六个区域：前端负责交互；API 负责请求接入；Application 组织业务用例；Agent Platform 负责 AI 执行体系；本机能力层提供真实电脑操作能力；基础设施层提供模型、数据库、缓存、检索和监控。这样可以避免把 AI 思考、业务逻辑、电脑操作和安全治理混在一起。</p>
+</section>
+
+<section class="section" id="backend"><span class="tag">02 · BACKEND LAYERS</span><h2>二、后端六层架构怎么设计</h2>
+<div class="grid">
+<div class="card"><div class="num">LAYER 01</div><h3>API / Router 层：接收请求</h3><p>使用 FastAPI 定义接口、接收用户输入、校验参数、身份认证并返回响应。例如用户提交“调查电脑为什么很卡”，Router 用 Pydantic 验证请求，再调用 Application 创建任务。它不调用大模型、不执行 PowerShell、不查询系统进程，只负责 HTTP 接入和协议转换。这样未来更换前端时，核心业务不必改变。</p></div>
+<div class="card"><div class="num">LAYER 02</div><h3>Application 层：组织业务流程</h3><p>负责把多个模块组合起来完成业务用例，例如 TaskService 创建调查任务、RunService 启动 Agent、ApprovalService 处理审批、ReportService 生成报告。它不自己实现 ReAct 循环，也不直接操作 Windows，而是调用 Agent Platform 和 Domain。它回答“完成一件业务要按什么顺序组织模块”。</p></div>
+<div class="card"><div class="num">LAYER 03</div><h3>Agent Platform 层：AI 执行体系</h3><p>集中管理 LangGraph、Agent Loop、Runtime、Harness、Prompt、Context、Tools、Skills、RAG 和 Memory。它将用户目标交给模型理解，构建上下文、制定计划、调用工具、分析证据并决定下一步。每项能力独立拆分，避免一个 Agent 类包揽所有职责。</p></div>
+<div class="card"><div class="num">LAYER 04</div><h3>Domain 层：核心业务规则</h3><p>描述业务概念和规则，不关心模型或 Web 框架。核心对象包括 Incident（故障事件）、Evidence（调查证据）、RemediationProposal（修复方案）、Approval（审批）。例如没有证据不能将猜测认定为根因，未经批准不能执行需要审批的操作。规则集中管理，避免散落在 Prompt、Router 和工具函数里。</p></div>
+<div class="card"><div class="num">LAYER 05</div><h3>Infrastructure 层：连接外部能力</h3><p>负责 LLM Provider、数据库、Redis、向量库、MCP Client，以及通过 psutil、Windows API 读取本机信息。上层只依赖抽象能力，不必知道底层具体用 psutil 还是 Windows API。Infrastructure 提供接口的具体技术实现。</p></div>
+<div class="card"><div class="num">LAYER 06</div><h3>Repository / Data 层：持久化数据</h3><p>保存任务、执行记录、审批、证据、记忆和评测结果。Repository 负责数据读取和写入，底层初期使用 SQLite，未来可迁移 PostgreSQL。Agent 业务逻辑不需要到处写 SQL，模型也不能直接操作数据库。</p></div>
+</div>
+</section>
+
+<section class="section" id="agent"><span class="tag">03 · AGENT PLATFORM</span><h2>三、Agent Platform 内部模块怎么设计</h2>
+<div class="grid">
+<div class="card"><h3>1. LangGraph：组织工作流</h3><p>使用 StateGraph、Node、Edge、Conditional Edge、Checkpoint 和 Interrupt，把调查拆成问题分类、计划、收集证据、分析根因、生成修复方案、审批、执行、验证和报告等节点。节点通过 State 传递状态；证据不足可回到调查节点；需要审批时暂停并在批准后恢复。LangGraph 控制流程，不直接执行电脑命令。</p></div>
+<div class="card"><h3>2. Agent Loop：动态思考与工具调用</h3><p>核心是模型调用 → 工具执行 → 结果回填 → 模型再次调用，直到完成或触发终止条件。例如发现 CPU 高，就查进程；发现某进程占用高，再查详细信息和日志。下一步依赖上一步结果，因此不能全部预先写死。必须设置最大循环次数、模型调用次数、超时和重复调用检测。LangGraph 管整体流程，调查节点内部可运行受约束的 Loop。</p></div>
+<div class="card"><h3>3. Runtime：管理执行生命周期</h3><p>负责创建 Agent Run、初始化 State、加载模型和工具、启动 LangGraph、管理状态、超时、并发、暂停、恢复、Checkpoint 和异常。遇到审批节点时保存 Checkpoint 并暂停，审批后恢复。Runtime 解决任务如何可靠开始、运行、暂停、恢复和结束，不负责决定工具权限。</p></div>
+<div class="card"><h3>4. Harness：控制行为边界</h3><p>负责检查 Agent 提出的操作是否允许。例如关闭进程前检查工具白名单、参数、目标进程、用户权限和审批要求。只读操作可按策略放行；高风险操作需要确认；删除用户文件或修改系统关键配置，首版直接拒绝。还管理 Token Budget、最大步数、重复调用、超时和审计。模型可以提出操作，但不能自行决定权限。</p></div>
+<div class="card"><h3>5. Prompt Manager：管理模型指令</h3><p>集中管理不同任务的 Prompt，不把长提示词散落在 Python 代码里。System Prompt 定义角色和边界；Planner Prompt 生成计划；Investigator Prompt 分析证据；Reviewer Prompt 检查证据；Reporter Prompt 生成报告。每个 Prompt 应有版本、输入变量、输出 Schema 和评测记录，便于对比、回滚和回归。</p></div>
+<div class="card"><h3>6. Context Manager：组装模型上下文</h3><p>决定模型当前一轮应该看到什么，从任务状态、对话历史、调查计划、工具结果、RAG 和 Memory 中提取相关信息。分析 CPU 问题时，优先提供系统指标、进程信息和相关知识，而不是塞入全部历史。还要通过 Token Budget、摘要、截断和过滤控制上下文质量与成本。</p></div>
+<div class="card"><h3>7. Tool Registry：统一管理工具</h3><p>登记工具名称、用途、参数 Schema、权限、风险等级、只读属性、幂等性和超时时间。例如 get_system_metrics、list_processes、check_tcp_port、restart_dev_service。Agent 通过注册中心获得工具定义，再走统一执行入口；MCP 工具也应纳入统一管理。</p></div>
+<div class="card"><h3>8. Function Calling：表达结构化调用意图</h3><p>它不是工具本身，而是模型与后端工具系统的交互方式。模型返回工具名称和参数，例如调用 list_processes。后端收到请求后，先经过 Registry 和 Harness 验证，再执行真实 Python 工具；结果回填给模型继续分析。模型负责提出调用，后端负责授权和执行。</p></div>
+<div class="card"><h3>9. MCP：标准化接入外部工具</h3><p>将工具能力从 Agent 主程序独立出来。例如创建 Local System MCP Server，暴露系统指标、进程、端口和 Windows 事件查询能力。Agent 通过 MCP Client 发现和调用，不必了解服务内部实现。MCP 是通信和能力接入标准，不是安全机制；MCP 工具仍须经过本地 Harness 的白名单、权限和风险检查。</p></div>
+<div class="card"><h3>10. Skill Manager：按需加载专业流程</h3><p>Skill 是某类任务的操作手册，不等于普通工具或 Prompt。Windows 性能排查 Skill 可规定先读 CPU、内存、磁盘，再分析高占用进程和日志；Python 环境排查 Skill 可规定检查版本、虚拟环境、依赖和启动日志。Skill Manager 按任务类型加载相关流程，避免一个超长 System Prompt。</p></div>
+<div class="card"><h3>11. RAG：检索外部知识</h3><p>知识库保存 Windows 故障文档、Python、Docker、Redis、MySQL 排查指南和 SOP。通过 Chunking、Embedding、向量检索、必要时混合检索和 Rerank 找到相关知识块，作为上下文提供给模型。报告保留知识来源以便核验。RAG 提供可检索、可引用的知识，不负责保存任务执行状态。</p></div>
+<div class="card"><h3>12. Memory：保存跨任务经验</h3><p>保存多次任务之间可复用的信息，如常用项目目录、开发环境端口、历史故障和确认有效的解决方案。不能把所有对话永久保存；先提取候选记忆，检查可信度、来源和用户确认状态，再通过准入规则写入。下次按相关性、时间和可信度召回，避免错误结论污染长期记忆。</p></div>
+</div>
+</section>
+
+<section class="section" id="local"><span class="tag">04 · LOCAL COMPUTER TOOLS</span><h2>四、本机工具模块怎么设计</h2>
+<p>本机工具决定 Agent 能否真正调查和处置电脑。建议按业务领域拆分，不要提供一个没有边界的万能 <code>execute_command</code>。</p>
+<table><thead><tr><th>工具模块</th><th>主要职责</th><th>工具示例</th></tr></thead><tbody>
+<tr><td>System Tools</td><td>获取系统基础信息</td><td><code>get_system_metrics</code></td></tr>
+<tr><td>Process Tools</td><td>查询进程状态</td><td><code>list_processes</code></td></tr>
+<tr><td>Disk Tools</td><td>查询磁盘使用情况</td><td><code>get_disk_usage</code></td></tr>
+<tr><td>Network Tools</td><td>检查网络状态</td><td><code>resolve_dns</code></td></tr>
+<tr><td>Windows Tools</td><td>查询系统事件</td><td><code>query_windows_events</code></td></tr>
+<tr><td>Python Tools</td><td>检查 Python 环境</td><td><code>inspect_python_env</code></td></tr>
+<tr><td>Docker Tools</td><td>检查容器状态</td><td><code>list_docker_containers</code></td></tr>
+<tr><td>Service Tools</td><td>检查本机服务</td><td><code>check_service_status</code></td></tr>
+<tr><td>Remediation Tools</td><td>执行受控修复</td><td><code>restart_dev_service</code></td></tr>
+</tbody></table>
+<div class="grid">
+<div class="card"><h3>System Tools：读取系统状态</h3><p>使用 psutil 等获取 CPU、内存、磁盘和运行时间。统一返回指标、数值、单位、采集时间和来源，让 Agent 基于真实数据判断。</p></div>
+<div class="card"><h3>Process Tools：调查进程</h3><p>获取进程名称、PID、CPU、内存和启动时间。查询与终止必须是两个独立工具，查询权限不能自动意味着关闭权限。</p></div>
+<div class="card"><h3>Network Tools：调查网络</h3><p>提供 DNS、Ping、TCP 连通性和监听端口查询。例如 Redis 连接失败时，先查 6379 端口和服务状态。首版只做只读诊断，不自动改 DNS、防火墙或网络配置。</p></div>
+<div class="card"><h3>Developer Tools：调查开发环境</h3><p>检查 Python 版本、虚拟环境、依赖、项目日志、Docker 容器及数据库端口，让它成为开发环境故障调查 Agent。</p></div>
+<div class="card"><h3>Remediation Tools：执行修复</h3><p>执行明确授权的动作，如重启指定开发服务、清理允许目录中的临时文件、备份后修改项目配置。每个工具声明风险、目标范围、审批要求和回滚方式。首版先做模拟执行和 Dry Run。</p></div>
+</div>
+</section>
+
+<section class="section" id="business"><span class="tag">05 · BUSINESS &amp; DATA</span><h2>五、任务、数据和前端模块怎么设计</h2>
+<div class="grid">
+<div class="card"><h3>Task Manager：管理用户任务</h3><p>管理“调查电脑卡顿”“检查 Redis 连接失败”等任务。创建 Task ID、保存目标和状态，再交给 Runtime。Task 是用户要完成的事情，Agent Run 是一次具体执行；分开后可支持重跑、重试和多次分析。</p></div>
+<div class="card"><h3>Evidence Manager：管理调查证据</h3><p>保存 CPU、进程、磁盘、日志、端口和服务状态等真实信息。每条证据记录来源、采集时间、所属 Run 和工具调用 ID。根因结论引用 Evidence ID，让报告可追溯，避免把推测当事实。</p></div>
+<div class="card"><h3>Approval Manager：管理人工审批</h3><p>保存操作名称、参数、风险、影响范围、预期效果和回滚方式，等待批准或拒绝。审批必须绑定具体方案和参数摘要，防止批准后模型改变实际执行参数。批准后 Harness 才能放行。</p></div>
+<div class="card"><h3>Report Manager：生成调查报告</h3><p>整理计划、证据、根因、修复建议、审批和验证结果。明确区分已确认事实、可能原因和未知信息，并保留证据来源。</p></div>
+<div class="card"><h3>Database：持久化业务数据</h3><p>保存任务、Agent Run、事件、工具调用、证据、审批、RAG 文档、Memory 和评测结果。初期 SQLite 足够；后续按需要升级 PostgreSQL。区分业务数据、运行状态和审计数据。</p></div>
+<div class="card"><h3>SSE：实时推送任务进度</h3><p>将“正在检查 CPU”“正在查询进程”“等待审批”等事件推送给前端。SSE 传递事件，数据库保存真实任务状态；浏览器断线后可重新连接并恢复展示。</p></div>
+<div class="card"><h3>Evaluation：验证 Agent 可靠性</h3><p>建立固定场景，验证计划、工具选择、参数、根因、证据、RAG 检索和 Harness 越权拦截。模拟 Redis 连接失败、端口冲突、磁盘不足、Python 依赖错误。改动 Prompt、模型、工具、Skill 或 RAG 后跑回归。</p></div>
+<div class="card"><h3>Observability：记录运行过程</h3><p>通过日志、Trace 和指标观察 Agent。一次 Run 对应一条 Trace；每次模型调用记录 Generation；每次工具调用记录 Span；RAG 记录查询和命中文档。记录耗时、Token、输入输出、错误和重试。</p></div>
+<div class="card"><h3>Cost Manager：控制模型成本</h3><p>控制 Token 预算、模型调用次数、最大步数和总耗时；配合上下文压缩、模型路由、缓存、工具去重和重试限制。关注每个成功任务的平均成本，而不只是单次请求价格。</p></div>
+</div>
+</section>
+
+<section class="section" id="flow"><span class="tag">06 · END-TO-END FLOW</span><h2>六、这些模块如何协作：一次完整执行链路</h2>
+<p class="lead">用户提交：“我的电脑最近很卡，帮我调查原因。如果需要关闭进程，先给我方案，不要直接操作。”</p>
+<div class="steps">
+<div class="step"><b>1</b><div><h3>API Router</h3><p>接收请求、校验参数、创建调查任务。</p></div></div>
+<div class="step"><b>2</b><div><h3>Application / TaskService</h3><p>创建 Task ID，调用 Runtime 启动 Agent Run。</p></div></div>
+<div class="step"><b>3</b><div><h3>Runtime</h3><p>初始化 State，加载模型、Prompt、Skill 和工具。</p></div></div>
+<div class="step"><b>4</b><div><h3>LangGraph</h3><p>进入调查工作流，调用 Planner 生成调查计划。</p></div></div>
+<div class="step"><b>5</b><div><h3>Context Manager</h3><p>组装任务、系统信息、调查计划和相关知识。</p></div></div>
+<div class="step"><b>6</b><div><h3>Agent Loop + Function Calling</h3><p>模型决定先查询 CPU、内存和进程。</p></div></div>
+<div class="step"><b>7</b><div><h3>Harness + Tool Registry</h3><p>检查工具注册状态、参数、权限和风险。</p></div></div>
+<div class="step"><b>8</b><div><h3>本机 Tools / MCP</h3><p>通过 Python 工具读取真实电脑状态。</p></div></div>
+<div class="step"><b>9</b><div><h3>Evidence Manager + RAG + Memory</h3><p>保存证据，检索排查手册，召回历史确认经验。</p></div></div>
+<div class="step"><b>10</b><div><h3>Agent 分析 + Reviewer</h3><p>判断根因是否有证据支撑；不足则继续调查。</p></div></div>
+<div class="step"><b>11</b><div><h3>Approval Manager + Harness</h3><p>生成关闭进程的建议并等待用户审批；未批准不得执行。</p></div></div>
+<div class="step"><b>12</b><div><h3>Remediation Tools</h3><p>审批通过后执行允许的操作，保存操作记录。</p></div></div>
+<div class="step"><b>13</b><div><h3>Verification + Report Manager</h3><p>重新检查系统状态，生成调查和处置报告。</p></div></div>
+<div class="step"><b>14</b><div><h3>Evaluation + Observability + Memory</h3><p>记录执行轨迹、Token 成本和评测结果；符合准入条件的经验再写入长期记忆。</p></div></div>
+</div>
+<div class="callout"><strong>贯穿全流程：</strong>SSE 向前端推送进度；Checkpoint 在需要暂停或恢复时保存执行状态。审批必须绑定具体操作和参数，执行前再次校验。</div>
+</section>
+
+<section class="section" id="compare"><span class="tag">07 · RESPONSIBILITY BOUNDARIES</span><h2>七、核心概念的职责边界</h2>
+<table><thead><tr><th>名称</th><th>核心问题</th><th>项目职责</th></tr></thead><tbody>
+<tr><td>LangGraph</td><td>流程怎么组织？</td><td>管理调查、审批、执行和验证节点</td></tr>
+<tr><td>Agent Loop</td><td>AI 怎么动态工作？</td><td>模型与工具反复交互</td></tr>
+<tr><td>Runtime</td><td>任务怎么运行？</td><td>启动、调度、暂停、恢复、结束</td></tr>
+<tr><td>Harness</td><td>运行是否安全？</td><td>权限、预算、审批、风险、审计</td></tr>
+<tr><td>Prompt</td><td>怎么指示模型？</td><td>定义角色、规则和任务要求</td></tr>
+<tr><td>Context</td><td>模型当前看到什么？</td><td>组装任务、工具结果、历史与知识</td></tr>
+<tr><td>Function Calling</td><td>模型怎么表达调用意图？</td><td>输出结构化工具调用</td></tr>
+<tr><td>Tool</td><td>谁真正执行操作？</td><td>Python 函数或系统适配器</td></tr>
+<tr><td>MCP</td><td>外部工具怎么标准化接入？</td><td>统一工具发现和通信</td></tr>
+<tr><td>Skill</td><td>某类任务怎么做？</td><td>提供专业操作流程</td></tr>
+<tr><td>RAG</td><td>外部知识在哪里？</td><td>检索文档、SOP 和技术资料</td></tr>
+<tr><td>Memory</td><td>过去经验在哪里？</td><td>保存跨任务的可信事实和经验</td></tr>
+<tr><td>Checkpoint</td><td>任务中断后怎么继续？</td><td>保存一次 Run 的执行状态</td></tr>
+<tr><td>SSE</td><td>前端怎么知道进度？</td><td>实时传递执行事件</td></tr>
+<tr><td>Evaluation</td><td>Agent 做得对不对？</td><td>通过测试集衡量能力</td></tr>
+<tr><td>Observability</td><td>Agent 为什么这样做？</td><td>记录模型、工具、检索和执行轨迹</td></tr>
+<tr><td>Cost Manager</td><td>Agent 花了多少资源？</td><td>控制 Token、调用数和执行成本</td></tr>
+</tbody></table>
+</section>
+
+<section class="section" id="roadmap"><span class="tag">08 · IMPLEMENTATION ROADMAP</span><h2>八、推荐开发顺序：不要一开始全部实现</h2>
+<p>最终架构可以很完整，但实现应当循序渐进。每个版本都形成一个可以运行、可以验证的闭环。</p>
+<div class="version"><div class="vnum">V1</div><div><b>先让 Agent 能工作</b><p class="muted">FastAPI + Prompt + Function Calling + 手写 Agent Loop + 本机只读 Tools。</p></div></div>
+<div class="version"><div class="vnum">V2</div><div><b>让工作流可编排</b><p class="muted">LangGraph + State + Node + Edge + Checkpoint。</p></div></div>
+<div class="version"><div class="vnum">V3</div><div><b>让执行可控</b><p class="muted">Runtime + Harness + 权限 + 审批 + 预算。</p></div></div>
+<div class="version"><div class="vnum">V4</div><div><b>让工具体系可扩展</b><p class="muted">MCP + Tool Registry + Skills。</p></div></div>
+<div class="version"><div class="vnum">V5</div><div><b>让 Agent 有知识和经验</b><p class="muted">RAG + Memory + Context 优化。</p></div></div>
+<div class="version"><div class="vnum">V6</div><div><b>让用户看得见执行过程</b><p class="muted">SSE + 前端 + 任务管理 + 审批界面。</p></div></div>
+<div class="version"><div class="vnum">V7</div><div><b>让 Agent 能被验证</b><p class="muted">Evaluation + 测试数据集 + 回归测试。</p></div></div>
+<div class="version"><div class="vnum">V8</div><div><b>让系统更稳定高效</b><p class="muted">Tracing + 成本优化 + 缓存 + 工程化。</p></div></div>
+<div class="callout"><strong>最终目标：</strong>不只是做出一个能回答电脑问题的 AI，而是做出一个具有任务管理、动态推理、真实工具执行、安全治理、状态恢复和质量评测能力的完整 Agent 系统。</div>
+</section>
+</main></div></div>
+<footer>AegisFlow · 个人电脑 AI 管家 · 架构与模块设计方案</footer>
+</body></html>

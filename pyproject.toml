@@ -1,0 +1,19 @@
+[project]
+name = "aegisflow"
+version = "0.1.0"
+description = "AegisFlow - 个人电脑 AI 管家（本机只读 Agent）"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "pydantic-settings>=2.6",
+    "openai>=1.60",
+    "psutil>=6.1",
+    "sqlalchemy>=2.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "httpx>=0.28",
+]
