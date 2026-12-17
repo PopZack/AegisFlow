@@ -97,5 +97,12 @@ registry.register(ToolDefinition(
     handler=list_listening_ports,
 ))
 
+registry.register(ToolDefinition(
+    name="inspect_python_env",
+    description="检查当前 Python 环境：版本、解释器路径、是否在虚拟环境中",
+    input_schema={},
+    handler=inspect_python_env,
+))
+
 
 
