@@ -451,3 +451,5 @@ testpaths = ["tests"]   指定默认测试目录
 【清理】删除临时诊断脚本 _diag_tools.py（诊断已完成，使命结束）
 【验证】重启 uvicorn 后端到端复测：POST 任务"查看CPU/内存/C盘"→ completed，报告含真实数据（CPU 22.7%、内存 97.5%、C盘剩余 64.66GB、真实 PID 进程表）
 【验证】数据库落库：tool_calls 3 条全 ok（get_system_metrics / get_disk_usage / list_processes），evidence 3 条对应；模型智能传参 sort_by=memory 主动排查内存占用进程——function calling 完全正常，真根因修复确认生效
+【Git 提交】f8d7c88 修复模型不调工具的真根因：__init__.py 导入即注册 + provider.py tool_choice 保险 + 日志纠正误诊记录，3 文件 13 行
+【配置】.gitignore 末尾追加项目区块：# AegisFlow + aegisflow.db   SQLite 数据库文件含运行数据不入库，git status 确认已生效（不再显示 Untracked）
