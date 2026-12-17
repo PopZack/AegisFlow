@@ -7,3 +7,10 @@ class GraphState(TypedDict):
 
     task_id: str
     request: str
+    run_id: str
+    plan: list[str]
+    step_index: int
+    messages: Annotated[list, add_messages]
+    evidence: list[dict]
+    report: str
+    total_tokens: int

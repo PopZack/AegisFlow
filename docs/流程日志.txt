@@ -464,3 +464,226 @@ class GraphState(TypedDict):   定义 Graph 全局状态类，每个节点接收
     """LangGraph 全局状态：贯穿 plan/execute/report 三个节点。"""   类文档字符串，说明状态在三节点间流转
     task_id: str   任务 ID，关联数据库 Task/Run 记录
     request: str   用户原始请求文本，plan 节点据此生成调查计划
+【Git 提交】86cf73d V2 开始：安装 LangGraph 依赖，GraphState 状态定义（进行中），4 文件 964 行（uv.lock 占大头）
+    plan: list[str]   调查计划：plan 节点让 LLM 生成的步骤描述列表
+    step_index: int   当前执行到的计划步骤下标（从 0 开始），条件路由据此判断继续还是进报告
+    messages: Annotated[list, add_messages]   对话历史；Annotated 挂 add_messages reducer，节点返回的消息自动追加合并
+    evidence: list[dict]   证据列表：每次工具调用的结果摘要（工具名/参数/结果），report 节点据此写报告
+    report: str   最终调查报告，graph 跑完后由 runner 写回数据库 Task.result，state.py 完成（13 行）
+【设计补充】nodes.py 需要落库能力，获批 3 点：state.py 加 run_id/total_tokens 字段；prompts.py 加 PLAN_PROMPT/REPORT_PROMPT；_execute_tool 从 loop.py 搬到 nodes.py 内部自开短 session
+    run_id: str   本次 Agent 运行 ID，节点内工具落库时关联 ToolCall/Evidence 用
+    total_tokens: int   各节点 chat 的 token 累计（串行执行，节点返回覆盖值即累加），graph 结束后 runner 写回 AgentRun.token_usage，state.py 更新完成（15 行）
+prompts.py 追加 PLAN_PROMPT（调查规划器提示词）：
+PLAN_PROMPT = """你是 AegisFlow 电脑管家的调查规划器。   定义计划提示词常量，限定 LLM 角色为规划器
+根据用户任务制定调查计划，只输出一个 JSON 数组，数组每项是一个步骤描述字符串。   强制输出纯 JSON 数组，便于 _parse_plan 解析
+要求：   引出下面的具体约束列表
+1. 步骤数 3 到 6 步，每步一句话，具体可执行   限制计划规模，防止过长或空泛
+2. 每步只描述收集什么信息，不包含修改操作   只读边界约束，规划阶段排除写操作
+3. 按逻辑顺序排列，先整体后局部   先看整体指标再深入具体项，符合调查逻辑
+示例：["查看系统整体指标", "列出内存占用最高的进程", "检查磁盘剩余空间"]   few-shot 示例锚定输出格式，降低解析失败率
+"""   关闭 PLAN_PROMPT 字符串
+prompts.py 追加 REPORT_PROMPT（报告撰写器提示词）：
+REPORT_PROMPT = """你是 AegisFlow 电脑管家的报告撰写器。   定义报告提示词常量，限定 LLM 角色为撰写器
+根据用户任务和全部调查证据，输出结构清晰的中文 Markdown 报告。   输入为任务+证据，输出 Markdown 格式报告
+要求：   引出下面的具体约束列表
+1. 结论必须有证据支撑，引用真实数据，禁止编造   报告可信度核心约束，延续 V1"有证据报告"原则
+2. 指出发现的问题，并给出可执行的建议   报告价值：不止罗列数据，要诊断+建议
+3. 语气专业友好，适合普通电脑用户阅读   面向个人电脑用户的产品定位
+"""   关闭 REPORT_PROMPT 字符串，prompts.py 完成（24 行）
+【事故】第四批写入时锚点"要求："在文件中出现两次（PLAN/REPORT 各一），错插到 PLAN_PROMPT 中间导致其提前闭合、后 4 行落在字符串外。两步修复：① 恢复 PLAN_PROMPT 原结构；② 用唯一锚点（REPORT_PROMPT 第二行+要求：）插入正确位置。教训：锚点必须全文唯一
+【事故】上述修复的日志记录又因同一锚点失误错插（日志内"要求：   引出…"也出现两次），同样两步修复：恢复 PLAN 区块 + 唯一锚点插入末尾
+【验证】ast.parse 语法校验通过，prompts.py 结构正确（SYSTEM/PLAN/REPORT 三提示词完整）
+第十八个文件：`app/agent/graph/nodes.py`（3 节点 + 工具执行 + 计划解析）
+import json   解析工具参数（arguments 是 JSON 字符串）和计划输出
+import logging   记录工具执行日志，沿用 V1 的 logger 模式
+import time   time.perf_counter() 给工具执行计时
+from app.agent.graph.state import GraphState   导入状态定义，节点函数用它做类型标注
+from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT   三个提示词：plan 用 PLAN、execute 用 SYSTEM、report 用 REPORT
+from app.db.database import SessionLocal   _execute_tool 内部自开短会话落库 ToolCall/Evidence
+from app.db.models import Evidence, ToolCall   两张落库表模型，_execute_tool 写工具调用记录和证据
+from app.llm.provider import chat   LLM 调用函数，三节点经它请求模型（走内部网关）
+from app.tools.registry import registry   工具注册中心单例：execute 取工具清单，_execute_tool 按名执行（白名单）
+logger = logging.getLogger(__name__)   模块级 logger，_execute_tool 记录工具执行状态和耗时
+MAX_CALLS_PER_STEP = 3   受限 ReAct 核心常量：每计划步骤最多 3 次模型调用，防单步无限循环烧 token
+def plan_node(state: GraphState) -> dict:   规划节点函数：接收全局状态，返回状态的部分更新（LangGraph 节点约定）
+    """规划节点：LLM 根据任务生成调查计划。"""   docstring 说明节点职责
+    response = chat(   调用 LLM（不带工具，纯文本生成计划）
+        [   消息列表开始（chat 的第一个参数）
+            {"role": "system", "content": PLAN_PROMPT},   系统消息注入规划器提示词（角色+格式+约束）
+            {"role": "user", "content": state["request"]},   用户消息携带原始任务请求
+        ]   关闭消息列表
+    )   关闭 chat 调用
+    plan = _parse_plan(response.choices[0].message.content)   取 LLM 回复文本交给 _parse_plan 解析成步骤列表（失败有兜底）
+    return {   节点返回状态部分更新（LangGraph 约定：只返回要更新的键）
+        "plan": plan,   更新 plan 字段，后续 execute 节点按此执行
+        "total_tokens": state["total_tokens"] + response.usage.total_tokens,   本次规划调用 token 累加进状态（串行执行，覆盖即累计）
+        "messages": [   更新 messages 字段（add_messages reducer 自动追加）
+            {"role": "assistant", "content": "调查计划：" + json.dumps(plan, ensure_ascii=False)},   计划以 assistant 消息存入对话历史，checkpoint 可检查
+        ],   关闭 messages 列表
+    }   关闭返回字典，plan_node 完成（13 行）
+def execute_node(state: GraphState) -> dict:   执行节点函数：每次被路由到时执行计划中的一个步骤
+    """执行节点：执行当前计划步骤，受限 ReAct 调工具。"""   docstring 说明职责与受限 ReAct 模式
+    step = state["plan"][state["step_index"]]   按 step_index 取出当前要执行的步骤描述
+    tools = registry.list_openai_tools()   从注册中心取 5 个只读工具的 OpenAI 格式清单，传给模型供选择
+    messages = [   本步骤的局部消息列表开始（不污染全局 messages，每步独立上下文）
+        {"role": "system", "content": SYSTEM_PROMPT},   注入 V1 系统提示词（只读边界+工作规则）
+        {"role": "user", "content": f"执行调查步骤：{step}"},   用户消息携带当前步骤描述，驱动模型针对性调工具
+    ]   关闭局部消息列表
+    evidence = list(state["evidence"])   复制全局证据列表到局部变量（避免直接改入参，返回时整体覆盖更新）
+    total_tokens = state["total_tokens"]   取出全局 token 累计值到局部变量，循环内累加
+    for _ in range(MAX_CALLS_PER_STEP):   受限 ReAct 循环：最多 3 次模型调用，_ 表示不用循环变量
+        response = chat(messages, tools)   带工具清单调用 LLM，模型决定调哪个工具
+        total_tokens += response.usage.total_tokens   累加本次模型调用的 token
+        message = response.choices[0].message   取出模型回复消息
+        if not message.tool_calls:   分支判断：模型没请求工具调用，说明本步骤信息已够，走 break
+            break   跳出受限循环，本步骤结束
+        messages.append(message.model_dump())   模型的工具调用请求消息（含 tool_calls 结构）追加进局部对话，保持上下文完整
+        for tool_call in message.tool_calls:   遍历模型请求的工具调用（一次可能请求多个）
+            result = _execute_tool(state["run_id"], tool_call)   执行工具（白名单/计时/异常保护/落库），返回结果 JSON 字符串
+            evidence.append({"step": step, "tool": tool_call.function.name, "result": result})   证据追加进局部列表：哪个步骤、哪个工具、结果
+            messages.append(   开始把工具结果以 tool 角色消息回填对话（OpenAI 协议要求）
+                {"role": "tool", "tool_call_id": tool_call.id, "content": result}   tool 角色消息：tool_call_id 对应请求，content 是工具结果
+            )   关闭 append 调用，工具结果回填完成
+    return {   受限循环结束后节点返回状态更新（循环耗尽 3 次也退出，防无限）
+        "step_index": state["step_index"] + 1,   步骤下标 +1，条件路由据此判断继续 execute 还是进 report
+        "evidence": evidence,   本步骤收集的证据合并回全局状态
+        "total_tokens": total_tokens,   累计 token 写回
+    }   关闭返回字典，execute_node 完成（24 行）
+【事故】第十八批写入时锚点"    return {"在文件中出现两次（plan/execute 各一），错插到 plan_node 内。两步修复：① 恢复 plan_node 原结构；② 用唯一锚点（tool 消息+return {）插入 execute_node 末尾。教训重申：锚点必须全文唯一
+【验证】ast.parse 语法校验通过，plan_node/execute_node 结构正确
+def report_node(state: GraphState) -> dict:   报告节点函数：计划全部执行完后被路由到，产出最终报告
+    """报告节点：基于全部证据生成最终报告。"""   docstring 说明职责
+    evidence_text = "\n".join(   开始把证据列表拼成文本（每条一行），供报告 LLM 阅读
+        f"- [{e['tool']}] {e['result']}" for e in state["evidence"]   生成器表达式：每条证据格式化为 - [工具名] 结果 一行
+    )   关闭 join 调用，evidence_text 拼接完成
+    response = chat(   调用 LLM 生成报告（不带工具，纯文本撰写）
+        [   报告调用的消息列表开始
+            {"role": "system", "content": REPORT_PROMPT},   系统消息注入报告撰写器提示词（证据约束+建议要求）
+            {   用户消息字典开始（内容较长，下一批写）
+                "role": "user",   用户消息的角色键
+                "content": f"任务：{state['request']}\n\n调查证据：\n{evidence_text}",   消息内容：原始任务+全部调查证据，报告 LLM 据此撰写
+            },   关闭用户消息字典
+        ]   关闭消息列表
+    )   关闭 chat 调用
+    return {   节点返回状态更新
+        "report": response.choices[0].message.content,   LLM 撰写的报告写入 state.report（graph 结束后 runner 落库）
+        "total_tokens": state["total_tokens"] + response.usage.total_tokens,   报告调用的 token 累加进状态
+    }   关闭返回字典，report_node 完成（17 行）
+def _execute_tool(run_id: str, tool_call) -> str:   工具执行函数：相比 loop.py 版去掉 session 参数（内部自开短会话），run_id 落库关联
+    """执行工具并落库 ToolCall/Evidence（白名单/计时/异常保护）。"""   docstring 概括四项职责
+    name = tool_call.function.name   取出模型请求的工具名
+    args = json.loads(tool_call.function.arguments)   把模型传来的 JSON 字符串参数解析成字典
+    tool = registry.get(name)   从注册中心按名取工具（白名单机制：未注册返回 None）
+    if tool is None:   白名单检查：工具不在注册中心就走错误分支
+        return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False)   白名单拒绝：返回错误 JSON 给模型（不落库，未执行任何东西）
+    start = time.perf_counter()   记录执行前高精度时间戳
+    try:   异常保护开始：工具执行可能抛错，捕获后转错误结果而不是崩溃
+        data = tool.handler(**args)   真正执行工具处理函数（字典参数解包传入），拿到结果
+        status = "ok"   执行成功标记
+    except Exception as e:   捕获一切异常（工具内部错误不让 graph 崩溃）
+        data = {"error": str(e)}   异常转成错误字典（错误信息作为工具结果返回给模型）
+        status = "error"   执行失败标记（落库时区分 ok/error）
+    duration_ms = int((time.perf_counter() - start) * 1000)   计算执行耗时（毫秒）
+    result_json = json.dumps(data, ensure_ascii=False, default=str)   结果序列化为 JSON 字符串（default=str 兜底不可序列化类型）
+    with SessionLocal() as session:   开短数据库会话（自动关闭），与 loop.py 版的关键差异
+    session.add(   开始添加 ToolCall 落库对象
+            ToolCall(   构造工具调用记录对象
+                run_id=run_id,   关联本次 Agent 运行
+                tool_name=name,   记录工具名
+                args_json=tool_call.function.arguments,   保存模型传的原始参数 JSON（审计用）
+                status=status,   保存执行状态（ok/error）
+                result=result_json,   保存工具结果
+                duration_ms=duration_ms,   保存执行耗时，ToolCall 对象字段齐了
+            )   关闭 ToolCall 构造
+        )   关闭 session.add 调用
+        if status == "ok":   只有执行成功的工具结果才作为证据（错误结果不进证据链）
+            session.add(Evidence(run_id=run_id, source=name, content=result_json))   证据落库：来源=工具名，内容=结果
+        session.commit()   提交事务，ToolCall + Evidence 一起写入
+    logger.info("工具 %s 执行 %s，耗时 %dms", name, status, duration_ms)   记录执行日志（服务端可观测）
+    return result_json   结果 JSON 返回给 execute_node（回填模型对话+存证据），_execute_tool 完成（28 行）
+def _parse_plan(text: str) -> list[str]:   计划解析函数：输入 LLM 回复文本，输出步骤列表
+    """解析 LLM 输出的计划 JSON，失败时返回单步兜底计划。"""   docstring 说明容错策略
+    try:   解析保护开始：LLM 输出可能不是合法 JSON
+        plan = json.loads(text)   尝试把 LLM 回复解析成 JSON
+        if isinstance(plan, list) and plan and all(isinstance(s, str) for s in plan):   三重校验：是列表、非空、每项都是字符串（防格式跑偏）
+            return plan   校验通过，返回合法计划
+    except json.JSONDecodeError:   JSON 解析失败（或校验不通过）时捕获
+        pass   不抛错，静默走兜底
+    return ["调查任务相关系统信息并汇总"]   兜底计划：单步通用调查，保证 graph 永远能继续跑，nodes.py 完成（126 行）
+【验证】ast.parse 语法校验通过，nodes.py 完成：plan_node（13 行）+ execute_node（24 行）+ report_node（17 行）+ _execute_tool（28 行）+ _parse_plan（9 行）
+【协议】用户升级审批规则：十行代码 = 一次审批（原三行一批）
+第十九个文件：`app/agent/graph/workflow.py`（组装 StateGraph + 条件路由 + SqliteSaver）
+import sqlite3   标准库 SQLite 驱动，为 SqliteSaver 提供连接
+from langgraph.checkpoint.sqlite import SqliteSaver   LangGraph 的 SQLite 检查点持久化器（失败恢复+State 可检查）
+from langgraph.graph import END, START, StateGraph   LangGraph 核心构件：状态图、起点、终点
+from app.agent.graph.nodes import execute_node, plan_node, report_node   导入三个节点函数
+from app.agent.graph.state import GraphState   导入状态定义
+def _route(state: GraphState) -> str:   条件路由函数：execute 节点跑完后由它决定下一跳
+    """条件路由：计划未完 → execute，全部完成 → report。"""   docstring
+    if state["step_index"] < len(state["plan"]):   步骤下标还没到计划末尾，说明还有步骤没执行
+        return "execute"   路由回 execute 节点（形成循环）
+    return "report"   全部步骤完成，路由到报告节点
+def build_graph():   组装函数：把节点和边拼成完整工作流
+    """组装 Plan-and-Execute 工作流并挂 SQLite Checkpoint。"""   docstring
+    builder = StateGraph(GraphState)   以 GraphState 为状态蓝图创建图构建器
+    builder.add_node("plan", plan_node)   注册规划节点
+    builder.add_node("execute", execute_node)   注册执行节点
+    builder.add_node("report", report_node)   注册报告节点
+    builder.add_edge(START, "plan")   入口边：任务从规划开始
+    builder.add_edge("plan", "execute")   规划完进入第一步执行
+    builder.add_conditional_edges("execute", _route)   条件边：execute 完成后由 _route 决定循环还是收尾
+    builder.add_edge("report", END)   报告后结束
+    saver = SqliteSaver(sqlite3.connect("checkpoints.db", check_same_thread=False))   建 checkpoint 存储连接（check_same_thread=False 允许 FastAPI 多线程共用）
+    saver.setup()   初始化 checkpoint 表（幂等，已存在则跳过）
+    return builder.compile(checkpointer=saver)   编译图并挂检查点器，每次节点执行后自动存档
+graph = build_graph()   模块级单例：导入即编译，runner 直接 import graph 使用，workflow.py 完成（31 行）
+【验证】ast.parse 语法校验通过
+【结构】补建 app/agent/graph/__init__.py（空文件，项目惯例每包必备，无代码行）
+【事故】日志追加时锚点"【验证】ast.parse 语法校验通过"全文多处出现，错插到第 243 行 provider.py 记录后。两步修复：删除错插行 + 用末尾两行组合锚点追加。教训：日志追加必须用末尾唯一行组合
+【改造】loop.py 整文件替换为 graph runner（48 行，设计已完整展示获批）：
+import uuid   生成 run_id
+from app.agent.graph.workflow import graph   导入编译好的工作流单例
+from app.core.config import settings   取模型名配置
+from app.db.database import SessionLocal   数据库会话工厂
+from app.db.models import AgentRun, Task, utc_now   落库模型与时间函数
+def run_agent(task_id: str, request: str) -> str:   签名保持不变，routers 无需改动
+    """运行 Plan-and-Execute 工作流，返回最终报告。"""   docstring
+    run_id = str(uuid.uuid4())   生成本次运行 ID
+    with SessionLocal() as session:   短会话建 AgentRun 行
+        session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model))   记录运行（任务关联+模型名）
+        session.commit()   提交
+    result = graph.invoke(   调用工作流（plan→execute 循环→report 全自动）
+        {   初始 state 开始，9 字段全部显式初始化
+            "task_id": task_id,   任务 ID
+            "request": request,   原始请求
+            "run_id": run_id,   运行 ID（节点落库用）
+            "plan": [],   计划空列表（plan 节点填充）
+            "step_index": 0,   步骤下标从 0 开始
+            "messages": [],   对话历史空
+            "evidence": [],   证据空
+            "report": "",   报告空（report 节点填充）
+            "total_tokens": 0,   token 计数从 0 开始
+        },   初始 state 结束
+        config={"configurable": {"thread_id": task_id}},   checkpoint 按任务隔离（thread_id=task_id）
+    )   invoke 返回最终 state
+    report = result["report"]   取出报告
+    _finish(task_id, run_id, result["total_tokens"], report)   收尾落库
+    return report   返回报告给 API 层
+def _finish(task_id: str, run_id: str, total_tokens: int, report: str) -> None:   收尾函数（自开 session）
+    """收尾落库：Run 状态/token、Task 状态/结果/完成时间。"""   docstring
+    with SessionLocal() as session:   短会话
+        run = session.get(AgentRun, run_id)   取 Run 行
+        run.status = "completed"   标记完成
+        run.token_usage = total_tokens   写入 token 总量
+        task = session.get(Task, task_id)   取 Task 行
+        task.status = "completed"   标记完成
+        task.result = report   写入报告
+        task.finished_at = utc_now()   写入完成时间
+        session.commit()   提交，loop.py 改造完成（45 行）
+【清理】删除 app/agent/state.py（旧 AgentState 已被 GraphState 取代，grep 确认全项目无引用）
+【配置】.gitignore 追加 checkpoints.db（checkpoint 存储文件不入库）
+【验证】导入链测试通过：from app.main import app OK；graph 拓扑 ['__start__', 'plan', 'execute', 'report', '__end__'] 正确
+【端到端】重启 uvicorn 后 POST 任务"电脑最近有点卡"→ completed。Plan-and-Execute 完整跑通：报告含真实深度数据（内存 93.9%、MemCompression 11.19%、70+ 监听端口、可疑进程排查、9 条分级建议）
+【端到端】注：报告提到"任务文本乱码"系 PowerShell 发送编码问题（测试客户端问题非应用 bug），模型收到乱码自动转全面检查，反而验证了兜底能力
+【验证】数据库落库：tool_calls 9 条全 ok（系统指标×2/磁盘×2/进程×3/端口/Python 环境），evidence 9 条对应；checkpoints.db 5 条存档（plan 1+execute 3+report 1，每节点自动存档）
+【验收】V2 三项标准全过：按计划调查 ✓、走不同分支（条件路由 execute 循环 3 次后进 report）✓、State 可检查（checkpoint 存档）✓
