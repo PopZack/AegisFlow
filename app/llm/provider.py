@@ -14,5 +14,6 @@ def chat(messages: list[dict], tools: list[dict] | None = None):
         model=settings.llm_model,
         messages=messages,
         tools=tools,
+        tool_choice="auto" if tools else None,
     )
     return response

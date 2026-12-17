@@ -440,3 +440,14 @@ pythonpath = ["."]   项目根加入 sys.path，修复 app 包不可导入
 testpaths = ["tests"]   指定默认测试目录
 【验证】uv run pytest：6 passed in 3.63s——注册中心+5 工具全部通过，V1 代码完成
 【Git 提交】提交 V1 完成版本：Agent 层（provider/state/prompts/loop）+ API 层（schemas/routers/main）+ 测试 + uv.lock，6 测试全过
+【环境】复制 .env.example 为 .env（已被 .gitignore 排除，不入库），待填入智谱 API Key
+【端到端】uvicorn 启动成功；POST /api/v1/tasks 返回 completed，Task/Run 落库、token=243，链路全通
+【问题】tool_calls/evidence 为空——模型未调用工具。诊断：.env 的 LLM_BASE_URL 指向内部网关 http://10.187.3.180/llmsec/hanyun//v1，该网关不支持 OpenAI tools 参数（直测 tool_calls=None，模型回复"我无法直接执行命令"），function calling 失效
+【诊断】深入测试：① tool_choice='required' → 网关正常返回 tool_calls，网关支持 function calling；② tool_choice='auto' → 也正常调用。根因：网关不传 tool_choice 时默认按 none 处理（官方 API 默认 auto），需在请求中显式传 tool_choice
+【修复】provider.py 的 chat() 加一行：tool_choice="auto" if tools else None   显式传 tool_choice，有工具时 auto、无工具时不传，修复网关默认 none 问题
+【纠正】前两条诊断均为误诊。真根因：app/tools/__init__.py 是空文件，应用运行时无人导入 readonly.py，注册中心为空（诊断脚本实测 TOOLS: 0），Loop 传给模型 tools=[]——模型无工具可调只能编造。网关本身完全支持 function calling
+【纠正】tool_choice 假设不成立：实测手写工具+不传 tool_choice 也能正常返回 tool_calls，网关默认行为与官方一致。provider.py 已加的 tool_choice 行无害，保留
+【修复】app/tools/__init__.py 写入一行：from . import readonly  # noqa: F401   导入即注册——任何模块 import app.tools 时 5 个只读工具自动登记进 registry，Loop 拿到完整工具清单（真根因修复）
+【清理】删除临时诊断脚本 _diag_tools.py（诊断已完成，使命结束）
+【验证】重启 uvicorn 后端到端复测：POST 任务"查看CPU/内存/C盘"→ completed，报告含真实数据（CPU 22.7%、内存 97.5%、C盘剩余 64.66GB、真实 PID 进程表）
+【验证】数据库落库：tool_calls 3 条全 ok（get_system_metrics / get_disk_usage / list_processes），evidence 3 条对应；模型智能传参 sort_by=memory 主动排查内存占用进程——function calling 完全正常，真根因修复确认生效
