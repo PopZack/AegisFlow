@@ -1,0 +1,22 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api.routers import tasks
+from app.core.logging import setup_logging
+from app.db.database import engine
+from app.db.models import Base
+
+
+setup_logging()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(engine)
+    yield
+
+
+app = FastAPI(title="AegisFlow", version="0.1.0", lifespan=lifespan)
+
+app.include_router(tasks.router)

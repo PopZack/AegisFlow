@@ -226,3 +226,217 @@ registry.register(ToolDefinition(   注册工具5（inspect_python_env，最后�
 ))   关闭构造和 register 调用，工具5注册完成，5个工具全部登记，readonly.py 文件完成
 【验证】py_compile + ast.parse 语法校验通过
 【Git 提交】提交工具5注册，readonly.py 完成（5/5），下一步 llm/provider.py
+
+第九个文件：`app/llm/provider.py`
+from openai import OpenAI   导入 OpenAI SDK 客户端类，改 base_url 接智谱兼容接口
+from app.core.config import settings   导入配置单例，API Key/接口地址/模型名从 .env 读取
+client = OpenAI(   模块级单例，全项目共用一个 LLM 客户端
+    api_key=settings.llm_api_key,   API Key 从 .env 读取，不硬编码
+    base_url=settings.llm_base_url,   接口地址指向智谱兼容端点，换供应商只改 .env
+)   关闭 OpenAI 客户端构造，单例创建完成
+def chat(messages: list[dict], tools: list[dict] | None = None):   chat 封装函数：messages 传对话历史，tools 传工具清单（可省略）
+    response = client.chat.completions.create(   调用聊天补全接口，function calling 入口
+        model=settings.llm_model,   模型名从 .env 读取，默认 glm-5.3
+        messages=messages,   传入完整对话历史（系统提示/用户请求/工具结果）
+        tools=tools,   传入工具清单，模型据此决定是否 function calling
+    )   关闭 create 调用
+    return response   返回完整响应对象（message/tool_calls/usage），provider.py 完成
+【验证】ast.parse 语法校验通过
+
+第十个文件：`app/agent/state.py`
+from dataclasses import dataclass, field   导入 dataclass 装饰器和 field 工厂（可变默认值必需）
+@dataclass   标记数据类，自动生成构造方法
+class AgentState:   Agent 运行状态类，Loop 每轮读写它
+    messages: list[dict] = field(default_factory=list)   对话历史，field 工厂生成独立空列表，避免可变默认值共享陷阱
+    step: int = 0   当前步数，Loop 每轮 +1，达到 AGENT_MAX_STEPS 强制停止
+    total_tokens: int = 0   累计 token 消耗，Run 结束写回 AgentRun 表，state.py 完成
+【验证】ast.parse 语法校验通过
+
+第十一个文件：`app/agent/prompts.py`
+SYSTEM_PROMPT = """你是 AegisFlow，一个运行在用户个人电脑上的只读调查助手。   定义系统提示常量，三引号字符串开始，声明 Agent 身份
+你可以调用工具收集系统信息（CPU/内存/磁盘/进程/端口/Python 环境），但没有任何修改权限。   点明能力边界——能查什么、不能改什么
+工作规则：   引出下面的三条规则
+1. 先用工具收集证据，再下结论，禁止编造数据   强制“先取证后结论”，只读调查 Agent 的核心可信度保障
+2. 证据不足时继续调用工具，直到能回答用户问题   驱动模型多轮调用工具，不轻易放弃
+3. 调查完成后输出结构清晰的中文报告，引用真实数据   规定最终输出形态，报告必须引用工具数据
+"""   关闭三引号字符串，SYSTEM_PROMPT 定义完成，prompts.py 完成（7 行）
+【验证】ast.parse 语法校验通过
+
+第十二个文件：`app/agent/loop.py`（V1 核心：手写 Agent Loop，自管 Run 生命周期）
+import json   工具参数和结果序列化成 JSON 存库
+import logging   记录 Loop 运行日志
+import time   计算工具执行耗时（duration_ms 字段）
+import uuid   生成 AgentRun 的唯一 Run ID
+from app.agent.prompts import SYSTEM_PROMPT   导入系统提示，Loop 初始化对话时用
+from app.agent.state import AgentState   导入状态类，Loop 全程读写它
+from app.core.config import settings   读 AGENT_MAX_STEPS 和模型名
+from app.db.database import SessionLocal   会话工厂，Loop 落库用
+from app.db.models import AgentRun, Evidence, Task, ToolCall   四张表模型，Run 生命周期全用到
+from app.llm.provider import chat   LLM 调用封装，Loop 每轮调它
+from app.tools.registry import registry   工具注册中心，取工具清单和执行 handler
+logger = logging.getLogger(__name__)   本模块日志器，记录 Loop 每轮动作
+def run_agent(task_id: str, request: str) -> str:   Loop 主函数：接任务 ID 和用户请求，返回最终调查报告
+    run_id = str(uuid.uuid4())   生成本次 Run 的唯一 ID，四张表关联的钥匙
+    state = AgentState(   开始构建初始状态（系统提示 + 用户请求）
+        messages=[   开始构建初始对话列表
+            {"role": "system", "content": SYSTEM_PROMPT},   系统提示放第一条，定下身份和规则
+            {"role": "user", "content": request},   用户请求放第二条，模型据此开始调查
+        ]   关闭初始对话列表
+    )   关闭 AgentState 构造，初始状态就绪
+    tools = registry.list_openai_tools()   从注册中心取全部工具的 OpenAI 格式清单，循环外取一次
+    with SessionLocal() as session:   打开数据库会话，with 保证异常时自动关闭
+        session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model))   创建 AgentRun 行，状态默认 running
+        session.commit()   提交事务，Run 行正式落库
+        while state.step < settings.agent_max_steps:   主循环：步数未达上限（默认 12）就继续，防无限循环
+            state.step += 1   步数 +1，本轮开始
+            response = chat(state.messages, tools)   调 LLM，传完整对话历史和工具清单
+            state.total_tokens += response.usage.total_tokens   累计本轮 token 消耗，收尾写回 Run 表
+            message = response.choices[0].message   取第一条回复消息（V1 非流式只有一条）
+            if message.tool_calls:   关键分支：模型要求调工具则继续调查，否则就是最终报告
+                state.messages.append(message.model_dump())   带 tool_calls 的助手消息转字典存入对话历史，OpenAI 协议要求
+                for tool_call in message.tool_calls:   逐个处理模型的工具调用请求（一轮可能多个）
+                    result = _execute_tool(session, run_id, tool_call)   执行单个工具并落库 ToolCall/Evidence，返回结果 JSON 字符串
+                    state.messages.append(   开始把工具结果追加进对话历史
+                        {   工具结果消息字典开始
+                            "role": "tool",   角色标记为 tool，OpenAI 协议固定写法
+                            "tool_call_id": tool_call.id,   标记结果对应哪个工具调用请求，模型靠它配对
+                            "content": result,   工具返回的真实数据，模型下一轮读它继续推理
+                        }   关闭工具结果消息字典
+                    )   关闭 append 调用，工具结果已入对话，进入下一轮循环
+            else:   无 tool_calls 分支——模型认为证据足够，给出最终报告
+                report = message.content   取出报告文本
+                _finish(session, task_id, run_id, state, report)   收尾辅助函数：更新 Run 状态/token、Task 结果/完成时间
+                return report   返回报告，正常结束
+        report = "调查步数达到上限，未能完成任务。"   循环耗尽仍未出报告时的兜底提示
+        _finish(session, task_id, run_id, state, report)   兜底路径同样收尾落库，保证 Run/Task 状态一致
+        return report   返回兜底提示，run_agent 主体完成
+def _execute_tool(session, run_id: str, tool_call) -> str:   执行单个工具并落库，返回结果 JSON 字符串供回填对话
+    name = tool_call.function.name   从调用请求里取工具名
+    args = json.loads(tool_call.function.arguments)   模型传的参数是 JSON 字符串，解析成字典
+    tool = registry.get(name)   按名查注册中心，白名单机制的核心
+    if tool is None:   模型幻觉出未注册工具名时走这里
+        return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False)   错误信息转 JSON 回给模型自行纠正，保留中文可读
+    start = time.perf_counter()   高精度计时开始，算 duration_ms
+    try:   工具执行包异常保护，单个工具崩溃不拖垮整个 Run
+        data = tool.handler(**args)   字典解包传参，真正执行工具 handler
+        status = "ok"   执行成功标记，与 ToolCall 表 status 字段对应
+    except Exception as e:   捕获一切异常（工具内部错误、参数类型错等）
+        data = {"error": str(e)}   异常信息装进结果字典，模型看到后可换工具或换参数重试
+        status = "error"   异常路径的状态标记
+    duration_ms = int((time.perf_counter() - start) * 1000)   执行耗时换算成毫秒整数
+    result_json = json.dumps(data, ensure_ascii=False, default=str)   结果转 JSON 字符串，default=str 兜底不可序列化类型
+    session.add(   开始添加调用轨迹记录
+        ToolCall(   构造 tool_calls 表模型实例
+            run_id=run_id,   关联本次 Run，按 Run 查轨迹的索引字段
+            tool_name=name,   工具名
+            args_json=tool_call.function.arguments,   存模型传的原始参数 JSON，便于调试复现
+            status=status,   ok/error 状态
+            result=result_json,   工具返回结果 JSON
+            duration_ms=duration_ms,   执行耗时毫秒
+        )   关闭 ToolCall 构造
+    )   关闭 session.add 调用，ToolCall 行待提交
+    if status == "ok":   只有执行成功的调用才存证据——证据必须是真实数据
+        session.add(Evidence(run_id=run_id, source=name, content=result_json))   证据行：关联 Run、来源记工具名、内容存结果，报告可溯源
+    session.commit()   提交事务，ToolCall（和成功的 Evidence）落库
+    logger.info("工具 %s 执行 %s，耗时 %dms", name, status, duration_ms)   运行日志记一笔，方便观察 Loop 行为
+    return result_json   返回结果 JSON，Loop 拿它回填对话，_execute_tool 完成
+from app.db.models import AgentRun, Evidence, Task, ToolCall, utc_now   【修改】导入追加 utc_now，收尾更新 finished_at 用
+def _finish(session, task_id: str, run_id: str, state: AgentState, report: str) -> None:   收尾函数：更新 Run 和 Task 两张表的最终状态
+    run = session.get(AgentRun, run_id)   按主键取 Run 行
+    run.status = "completed"   Run 状态改为 completed
+    run.token_usage = state.total_tokens   全程累计的 token 写回 Run 表
+    task = session.get(Task, task_id)   按主键取 Task 行，准备写结果
+    task.status = "completed"   Task 状态改为 completed
+    task.result = report   调查报告写入 Task 表，前端查询就取它
+    task.finished_at = utc_now()   记录完成时间（UTC）
+    session.commit()   提交事务，Run/Task 最终状态落库，_finish 完成，loop.py 全文件完成（94 行）
+【验证】ast.parse 语法校验通过
+
+第十三个文件：`app/api/schemas/task.py`（API 层：POST 提交+GET 查询，V1 同步执行）
+from pydantic import BaseModel, Field   导入模型基类和字段校验工具
+class TaskCreate(BaseModel):   创建任务的请求体模型
+    request: str = Field(min_length=1, max_length=2000)   用户请求文本，非空且最长 2000 字符，越界自动 422
+class TaskResponse(BaseModel):   任务响应模型，两个端点共用
+    id: str   任务 ID，客户端拿它轮询
+    status: str   任务状态（pending/running/completed）
+    result: str | None = None   调查报告，未完成时为 null，task.py 完成（11 行）
+【验证】ast.parse 语法校验通过
+
+第十四个文件：`app/api/routers/tasks.py`（POST 提交 + GET 查询）
+import uuid   生成 Task ID
+from fastapi import APIRouter, HTTPException   路由器和 404 异常
+from app.agent.loop import run_agent   导入 Agent Loop 主函数，POST 端点调它
+from app.api.schemas.task import TaskCreate, TaskResponse   请求体和响应体模型
+from app.db.database import SessionLocal   会话工厂，路由落库用
+from app.db.models import Task   tasks 表模型
+router = APIRouter(prefix="/api/v1/tasks", tags=["tasks"])   路由器实例，统一前缀，tags 供 OpenAPI 文档分组
+@router.post("", response_model=TaskResponse)   POST 端点，响应自动按 TaskResponse 序列化和校验
+def create_task(payload: TaskCreate) -> TaskResponse:   创建任务函数，payload 由 Pydantic 自动解析校验
+    task_id = str(uuid.uuid4())   生成任务唯一 ID
+    with SessionLocal() as session:   打开数据库会话
+        session.add(Task(id=task_id, request=payload.request))   创建 Task 行，状态默认 pending
+        session.commit()   Task 行落库，Agent 拿 task_id 才能关联
+    report = run_agent(task_id, payload.request)   同步执行 Agent Loop（V1 设计），请求内跑完
+    with SessionLocal() as session:   重新开会话读取最终状态（Run 里已更新）
+        task = session.get(Task, task_id)   取最终 Task 行（Loop 已更新状态和报告）
+        return TaskResponse(id=task.id, status=task.status, result=task.result)   组装响应返回，create_task 完成
+@router.get("/{task_id}", response_model=TaskResponse)   GET 查询端点，路径参数 task_id
+def get_task(task_id: str) -> TaskResponse:   查询任务函数，task_id 从 URL 路径取
+    with SessionLocal() as session:   打开数据库会话
+        task = session.get(Task, task_id)   按主键查 Task 行
+        if task is None:   查不到任务时
+            raise HTTPException(status_code=404, detail="任务不存在")   抛 404，FastAPI 自动转 JSON 错误响应
+        return TaskResponse(id=task.id, status=task.status, result=task.result)   返回任务状态和报告，tasks.py 完成（31 行）
+【验证】ast.parse 语法校验通过
+
+第十五个文件：`app/main.py`（FastAPI 入口：lifespan 建表 + 挂载路由）
+from contextlib import asynccontextmanager   导入异步上下文管理器装饰器，lifespan 写法必需
+from fastapi import FastAPI   导入应用类
+from app.api.routers import tasks   导入 tasks 路由模块
+from app.core.logging import setup_logging   导入日志初始化函数
+from app.db.database import engine   导入数据库引擎，启动建表用
+from app.db.models import Base   ORM 声明基类，建表靠它的 metadata
+setup_logging()   模块加载即初始化日志，越早越好
+@asynccontextmanager   把下面的异步生成器函数变成 lifespan 上下文管理器
+async def lifespan(app: FastAPI):   lifespan 异步函数，接收应用实例
+    Base.metadata.create_all(engine)   启动时自动建 4 张表（已存在则跳过）
+    yield   yield 前是启动逻辑，后是关闭逻辑——V1 无需关闭清理
+app = FastAPI(title="AegisFlow", version="0.1.0", lifespan=lifespan)   创建应用实例，标题/版本进 OpenAPI 文档，lifespan 接管启动建表
+app.include_router(tasks.router)   挂载 tasks 路由，/api/v1/tasks 生效，main.py 完成（22 行）
+【验证】ast.parse 语法校验通过
+
+第十六个文件：`tests/test_readonly_tools.py`（5 工具各一测 + 注册中心测试，真实调用无 mock）
+from app.tools.readonly import (   导入被测的 5 个工具处理函数
+    get_disk_usage,   磁盘工具
+    get_system_metrics,   系统指标工具
+    inspect_python_env,   Python 环境工具
+    list_listening_ports,   监听端口工具
+    list_processes,   进程列表工具
+)   关闭工具导入
+from app.tools.registry import registry   导入注册中心单例，测白名单
+def test_registry_lists_5_tools():   注册中心测试——验证 5 个工具全部登记
+    tools = registry.list_openai_tools()   取 OpenAI function calling 格式的工具清单
+    assert len(tools) == 5   断言 5 个工具全部登记
+    assert tools[0]["type"] == "function"   断言输出符合 OpenAI 工具格式
+def test_get_system_metrics():   工具1测试函数
+    result = get_system_metrics()   真实调用（只读无副作用）
+    assert "cpu_percent" in result   断言关键字段存在
+def test_list_processes():   工具2测试函数
+    result = list_processes(limit=5)   传 limit=5 真实调用
+    assert len(result) <= 5   断言数量不超上限（进程可能不足 5 个，用 <=）
+def test_get_disk_usage():   工具3测试函数
+    result = get_disk_usage("C:\\")   查 C 盘真实调用
+    assert result["total_gb"] > 0   断言总容量大于 0（真实磁盘必有容量）
+def test_list_listening_ports():   工具4测试函数
+    result = list_listening_ports()   真实调用
+    assert isinstance(result, list)   断言返回列表（端口数量不定，只验类型）
+def test_inspect_python_env():   工具5测试函数
+    result = inspect_python_env()   真实调用
+    assert result["python_version"]   断言版本号非空，测试文件完成（42 行，6 个测试）
+【环境】uv sync 安装 33 个依赖包（fastapi/openai/psutil/sqlalchemy/pytest 等），创建 .venv
+【修复】pytest 报 No module named 'app'——pyproject.toml 追加 pytest 配置：
+[tool.pytest.ini_options]   pytest 配置区块开始
+pythonpath = ["."]   项目根加入 sys.path，修复 app 包不可导入
+testpaths = ["tests"]   指定默认测试目录
+【验证】uv run pytest：6 passed in 3.63s——注册中心+5 工具全部通过，V1 代码完成
+【Git 提交】提交 V1 完成版本：Agent 层（provider/state/prompts/loop）+ API 层（schemas/routers/main）+ 测试 + uv.lock，6 测试全过
