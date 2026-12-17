@@ -687,3 +687,5 @@ def _finish(task_id: str, run_id: str, total_tokens: int, report: str) -> None: 
 【端到端】注：报告提到"任务文本乱码"系 PowerShell 发送编码问题（测试客户端问题非应用 bug），模型收到乱码自动转全面检查，反而验证了兜底能力
 【验证】数据库落库：tool_calls 9 条全 ok（系统指标×2/磁盘×2/进程×3/端口/Python 环境），evidence 9 条对应；checkpoints.db 5 条存档（plan 1+execute 3+report 1，每节点自动存档）
 【验收】V2 三项标准全过：按计划调查 ✓、走不同分支（条件路由 execute 循环 3 次后进 report）✓、State 可检查（checkpoint 存档）✓
+【Git 提交】53fd0d1 V2 完成（12 文件 439 行）——但 git add -A 误提交 checkpoints.db-shm/-wal（SQLite WAL 临时文件）
+【修正】.gitignore 的 checkpoints.db 改为通配 checkpoints.db*；git rm --cached 移除两个 WAL 文件；amend 修正为 f948104（10 文件，未推送安全），工作区干净
