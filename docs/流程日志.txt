@@ -689,3 +689,5 @@ def _finish(task_id: str, run_id: str, total_tokens: int, report: str) -> None: 
 【验收】V2 三项标准全过：按计划调查 ✓、走不同分支（条件路由 execute 循环 3 次后进 report）✓、State 可检查（checkpoint 存档）✓
 【Git 提交】53fd0d1 V2 完成（12 文件 439 行）——但 git add -A 误提交 checkpoints.db-shm/-wal（SQLite WAL 临时文件）
 【修正】.gitignore 的 checkpoints.db 改为通配 checkpoints.db*；git rm --cached 移除两个 WAL 文件；amend 修正为 f948104（10 文件，未推送安全），工作区干净
+【Git 提交】316ad65 V2 验收记录（日志 2 行）
+【推送】经 7888 代理推送成功（691eb8f..316ad65），V2 全部工作已上远端，本次会话收尾
