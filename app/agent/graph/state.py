@@ -1,0 +1,9 @@
+from typing import Annotated, TypedDict
+from langgraph.graph import add_messages
+
+
+class GraphState(TypedDict):
+    """LangGraph 全局状态：贯穿 plan/execute/report 三个节点。"""
+
+    task_id: str
+    request: str
