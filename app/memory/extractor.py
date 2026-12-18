@@ -17,7 +17,7 @@ def extract_memories(request: str, report: str) -> list[dict]:
     response = chat([
         {"role": "system", "content": EXTRACT_PROMPT},
         {"role": "user", "content": f"任务：{request}\n\n报告：\n{report}"},
-    ])
+    ], node="extract")
     text = response.choices[0].message.content
     start = text.find("[")
     end = text.rfind("]")

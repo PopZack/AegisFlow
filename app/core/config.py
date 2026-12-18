@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_base_url: str = "https://open.bigmodel.cn/api/paas/v4/"
     llm_model: str = "glm-5.3"
+    llm_price_per_1k: float = 0.002
     agent_max_steps: int = 12
     token_budget: int = 50000
     mcp_allowed_tools: list[str] = [

@@ -48,7 +48,7 @@ def plan_node(state: GraphState) -> dict:
         [
             {"role": "system", "content": PLAN_PROMPT + skill_hint + rag_hint + mem_hint},
             {"role": "user", "content": state["request"]},
-        ]
+        ], node="plan",
     )
     plan = _parse_plan(response.choices[0].message.content)
     bus.publish(state["task_id"], {"type": "plan_created", "plan": plan})
@@ -75,7 +75,7 @@ def execute_node(state: GraphState) -> dict:
     for _ in range(MAX_CALLS_PER_STEP):
         if total_tokens >= settings.token_budget:
             break
-        response = chat(messages, tools)
+        response = chat(messages, tools, node="execute")
         total_tokens += response.usage.total_tokens
         message = response.choices[0].message
         if not message.tool_calls:
@@ -118,7 +118,7 @@ def report_node(state: GraphState) -> dict:
                 "role": "user",
                 "content": f"任务：{state['request']}\n\n调查证据：\n{evidence_text}",
             },
-        ]
+        ], node="report",
     )
     return {
         "report": response.choices[0].message.content,

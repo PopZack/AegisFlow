@@ -4,6 +4,7 @@ import uuid
 from app.agent.graph.workflow import graph
 from app.core.config import settings
 from app.core.events import bus
+from app.core.trace import set_run_id
 from app.db.database import SessionLocal
 from app.db.models import AgentRun, Task, utc_now
 from app.memory.extractor import extract_memories
@@ -16,6 +17,7 @@ logger = logging.getLogger(__name__)
 def run_agent(task_id: str, request: str) -> str:
     """运行 Plan-and-Execute 工作流，返回最终报告。"""
     run_id = str(uuid.uuid4())
+    set_run_id(run_id)
     bus.publish(task_id, {"type": "task_started", "run_id": run_id, "request": request})
     with SessionLocal() as session:
         session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model))
