@@ -865,3 +865,66 @@ app.include_router(approvals.router)   挂载审批路由，/api/v1/approvals �
 【端到端】POST 任务"Check CPU and memory usage"（英文避免编码问题）→ completed，报告含真实数据（CPU 4.2%、内存 84.1%、PyCharm/Trae CN 进程排行）
 【验证】V3 特性落库：tool_calls 3 条全有 sha256 指纹（list_processes 两次不同参数不同指纹）；Run 状态 completed + token 10324；GET /api/v1/approvals 返回 []、?status=pending 过滤正常
 【验收】V3 四项标准全过：越权调用被拒绝（白名单+参数校验四场景实测）✓、处置前审批（high 工具建单→API 决定→放行闭环，V3 工具全 low 机制就绪）✓、副作用去重（指纹缓存）✓、Token Budget+无进展检测+Run 状态机 ✓
+【Git 提交】25a82d0 V3 完成：Runtime + Harness 安全防护层，10 文件 403 行新增 25 行删除
+【推送】经 7888 代理推送成功（6245ade..25a82d0），V3 全部工作已上远端
+【V6 开始】方向获批：SSE + 前端工作台（事件总线/任务异步化/SSE 端点/6 类事件/单文件前端），轮询式 SSE 避免跨线程问题，断线 ?after=N 续传
+第二十二个文件：`app/core/events.py`（进程内事件总线，22 行）
+import threading   线程锁（run_agent 后台线程发事件，SSE 在 asyncio 线程读）
+class EventBus:   事件总线类
+    self._events: dict[str, list[dict]] = {}   事件存储：task_id → 事件列表
+    self._lock = threading.Lock()   读写锁（跨线程安全）
+    def publish(self, task_id, event)   发布方法（后台线程调用），加锁追加
+    def get_events(self, task_id, after=0)   增量读：after 是已消费数（SSE ?after=N 断线续传），切片返回快照
+bus = EventBus()   模块级单例（与 settings/registry 惯例一致）
+tasks.py 改造（V6 第一批，10 行）：
+import asyncio / import json   SSE 流的 sleep 与事件序列化
+from fastapi import ..., BackgroundTasks, ...   后台任务支持
+from fastapi.responses import StreamingResponse   SSE 流式响应
+from app.core.events import bus   事件总线单例
+@router.post("", status_code=201)   创建返回 201（异步语义：已创建未完成）
+def create_task(payload, background: BackgroundTasks)   注入后台任务参数
+    background.add_task(run_agent, task_id, payload.request)   核心改动：run_agent 响应后线程池执行，不再阻塞
+    return TaskResponse(id=task_id, status="pending", result=None)   立即返回 pending 状态
+第二批 SSE 端点（22 行）：
+@router.get("/{task_id}/events")   SSE 端点（GET，EventSource 协议要求）
+async def task_events(task_id: str, after: int = 0)   async 端点 + after 续传参数
+    async def stream():   异步生成器（SSE 数据流）
+    index = after   从续传位置开始
+    while True: / events = bus.get_events(task_id, index)   轮询增量拉取新事件
+    yield f"id: {index}\ndata: {...}\n\n"   SSE 格式（id 供断线续传，data 是 JSON）
+    if event.get("type") in ("task_completed", "task_failed"): return   结束条件：任务终态后关流
+    await asyncio.sleep(0.5)   0.5 秒轮询间隔（平衡实时性与开销）
+    return StreamingResponse(..., media_type="text/event-stream")   流式响应 + 禁缓存头
+【验证】ast.parse 语法校验通过，tasks.py 改造完成（55 行）
+loop.py 事件发布（V6 第一批，3 处 publish + import）：
+from app.core.events import bus   导入事件总线
+    bus.publish(task_id, {"type": "task_started", ...})   任务开始事件（run_id+原始请求，前端显示"运行中"）
+    bus.publish(task_id, {"type": "task_completed", ...})   完成事件（携带完整报告+token，前端渲染并关流）
+    bus.publish(task_id, {"type": "task_failed", ...})   失败事件（错误信息，前端显示失败并关流）
+nodes.py 事件发布（V6 第二批，import + 2 处 publish）：
+from app.core.events import bus   导入事件总线
+    bus.publish(state["task_id"], {"type": "plan_created", "plan": plan})   计划生成事件（携带完整步骤列表，前端渲染计划卡片）
+    bus.publish(state["task_id"], {"type": "step_started", ...})   步骤开始事件（步骤描述+下标，前端时间线推进）
+第三批 tool_called 事件（8 行，execute_node 工具循环内）：
+    bus.publish(state["task_id"], {"type": "tool_called", ...})   工具调用事件
+        "tool": tool_call.function.name   工具名（前端显示调了什么）
+        "args": tool_call.function.arguments   原始参数 JSON（证据可追溯）
+        "result": result[:2000]   结果截断 2000 字符（防超长事件撑爆前端）
+        "is_new": is_new   是否新执行（False=指纹去重命中，前端可标注"缓存"）
+【验证】ast.parse 语法校验通过，6 类事件发布全部完成（task_started/plan_created/step_started/tool_called/task_completed/task_failed）
+main.py 挂载（2 行）：
+from fastapi.staticfiles import StaticFiles   静态文件服务
+app.mount("/", StaticFiles(directory="static", html=True), name="static")   static/ 挂根路径（/ 自动返回 index.html），API 路由先注册优先匹配不受影响
+第二十三个文件：`static/index.html`（前端工作台单文件，按功能块分 6 批报审）
+第一批 HTML 头+CSS 布局（60 行）：CSS 变量与设计方案同源（深色导航 #101d32/蓝主色 #3268c8/语义色绿琥珀红）；双栏 grid（232px 侧栏+自适应主区）；顶栏 sticky
+第二批 CSS 组件样式（55 行）：状态徽章四色（pending 琥珀/running 蓝/completed 绿/failed 红，落实"状态必须可见"）；时间线竖线+圆点；报告区 Markdown 表格/标题/代码样式；审批卡片按钮组
+第三批 HTML 结构（45 行）：侧边栏（品牌+两页导航+待审徽章+在线状态）；工作台三区（输入面板→任务面板[状态徽章+时间线]→报告面板，后两者初始隐藏）
+第四批 审批中心页+JS 基础（55 行）：审批页（标题+列表容器）；全局状态 currentTaskId/lastEventId（SSE 续传游标）；showPage 双页切换+面包屑+导航高亮；submitTask 空输入拦截→POST /tasks→开 SSE 流，失败恢复按钮
+第五批 SSE 连接+时间线工具（55 行）：startStream 重置面板→EventSource 连 SSE（?after 续传）→逐事件渲染→终态关流恢复按钮；addTimeline 全程 textContent 防 XSS（LLM 输出不可信）；setTaskStatus 四色徽章切换
+第六批a 事件渲染+报告（55 行）：renderEvent 六分支（started/plan_created 计划列表 DOM 构建/step_started/tool_called 缓存标注/completed 绿徽章+报告/failed 红徽章+错误）；showReport marked.js 可用渲染 Markdown 否则降级纯文本
+第六批b 审批操作+初始化（60 行）：head 加 marked.js CDN（失败自动降级）；loadApprovals 拉 pending 列表→更新侧边栏徽章→DOM 构建审批卡（工具/理由/参数+批准拒绝按钮）；decide POST 决定→失败弹详情→刷新；页面加载即拉审批，index.html 完成（311 行）
+【验证】重启服务：GET / 返回 200（静态页）、GET /api/v1/approvals 返回 200
+【端到端】POST 任务"Check disk usage of C drive"→ 立即返回 201 + pending（异步化生效）
+【端到端】SSE 流验证：29 个事件按序推送——task_started → plan_created（5 步计划）→ step_started×5 → tool_called×22（含 is_new:false 去重标注 10 次）→ task_completed（完整报告 + token 19934），终态自动关流
+【验证】浏览器实测前端：侧边栏/工作台/审批中心渲染正确，页面切换正常；实测中页面完整实时渲染 30 个 SSE 事件（计划/步骤/工具调用/完成），按钮状态随任务生命周期正确切换
+【验收】V6 标准全过：实时看到计划 ✓、工具调用 ✓、证据 ✓、任务状态 ✓；断线续传（?after=N）机制就绪；审批中心可用

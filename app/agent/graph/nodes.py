@@ -8,6 +8,7 @@ from sqlalchemy import select
 from app.agent.graph.state import GraphState
 from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT
 from app.core.config import settings
+from app.core.events import bus
 from app.db.database import SessionLocal
 from app.db.models import Approval, Evidence, ToolCall
 from app.llm.provider import chat
@@ -27,6 +28,7 @@ def plan_node(state: GraphState) -> dict:
         ]
     )
     plan = _parse_plan(response.choices[0].message.content)
+    bus.publish(state["task_id"], {"type": "plan_created", "plan": plan})
     return {
         "plan": plan,
         "total_tokens": state["total_tokens"] + response.usage.total_tokens,
@@ -39,6 +41,7 @@ def plan_node(state: GraphState) -> dict:
 def execute_node(state: GraphState) -> dict:
     """执行节点：执行当前计划步骤，受限 ReAct 调工具。"""
     step = state["plan"][state["step_index"]]
+    bus.publish(state["task_id"], {"type": "step_started", "step": step, "step_index": state["step_index"]})
     tools = registry.list_openai_tools()
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
@@ -58,6 +61,13 @@ def execute_node(state: GraphState) -> dict:
         new_evidence = 0
         for tool_call in message.tool_calls:
             result, is_new = _execute_tool(state["run_id"], tool_call)
+            bus.publish(state["task_id"], {
+                "type": "tool_called",
+                "tool": tool_call.function.name,
+                "args": tool_call.function.arguments,
+                "result": result[:2000],
+                "is_new": is_new,
+            })
             if is_new:
                 evidence.append({"step": step, "tool": tool_call.function.name, "result": result})
                 new_evidence += 1

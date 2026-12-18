@@ -1,0 +1,311 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AegisFlow｜电脑 AI 管家</title>
+<style>
+:root{
+  --bg:#f3f6fb;--surface:#fff;--ink:#172235;--muted:#718096;--line:#e4eaf2;
+  --nav:#101d32;--blue:#3268c8;--blue2:#eaf1ff;--green:#16856d;--green2:#e8f7f2;
+  --amber:#b7791f;--amber2:#fff6e5;--red:#c34d55;--red2:#fff0f0;
+  --shadow:0 10px 30px rgba(22,42,75,.07);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);font:14px/1.6 Inter,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink)}
+.app{display:grid;grid-template-columns:232px 1fr;min-height:100vh}
+.sidebar{background:var(--nav);color:#dbe5f3;padding:22px 15px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:11px;padding:4px 10px 25px}
+.logo{width:35px;height:35px;border-radius:11px;background:linear-gradient(135deg,#6ea2ff,#39b6a0);display:grid;place-items:center;color:#10213c;font-weight:900;font-size:17px}
+.brand strong{font-size:16px}
+.brand small{display:block;color:#8fa2bc;font-size:10px;letter-spacing:.12em}
+.nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:9px;color:#aebdd1;margin:2px 0;font-size:13px;cursor:pointer}
+.nav a.active,.nav a:hover{background:#203653;color:#fff}
+.main{min-width:0}
+.topbar{height:60px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 30px;position:sticky;top:0;z-index:3}
+.content{max-width:1100px;margin:auto;padding:28px 30px 55px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:13px;box-shadow:var(--shadow);padding:18px;margin-bottom:16px}
+.page-head{margin-bottom:20px}
+.eyebrow{color:var(--blue);font-size:10px;font-weight:800;letter-spacing:.13em}
+.page-head h1{font-size:24px;margin:5px 0 3px;letter-spacing:-.03em}
+.sub{color:var(--muted);font-size:13px}
+.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:9px 16px;font-size:13px;font-weight:650;color:#40516a;cursor:pointer}
+.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn.warn{background:var(--amber2);border-color:#f0d7a7;color:#916017}
+.btn.danger{background:var(--red2);border-color:#f0c4c8;color:#a33a42}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+textarea{width:100%;min-height:76px;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font:inherit;resize:vertical;background:#fbfdff}
+textarea:focus{outline:2px solid var(--blue2);border-color:var(--blue)}
+.status{display:inline-block;padding:2px 10px;border-radius:20px;font-size:11px;font-weight:650}
+.status.pending{background:var(--amber2);color:var(--amber)}
+.status.running{background:var(--blue2);color:var(--blue)}
+.status.completed{background:var(--green2);color:var(--green)}
+.status.failed{background:var(--red2);color:var(--red)}
+.timeline{list-style:none;margin:0;padding:0}
+.timeline li{position:relative;padding:0 0 18px 30px;border-left:2px solid var(--line);margin-left:9px}
+.timeline li:last-child{border-left-color:transparent}
+.timeline li::before{content:"";position:absolute;left:-7px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--blue);border:2px solid #fff;box-shadow:0 0 0 2px var(--blue2)}
+.tl-title{font-weight:650;font-size:13px}
+.tl-meta{color:var(--muted);font-size:11px;margin-top:2px}
+.tl-body{background:#f8fafd;border:1px solid var(--line);border-radius:8px;padding:9px 11px;font-size:12px;margin-top:7px;white-space:pre-wrap;word-break:break-all;max-height:220px;overflow:auto}
+.plan-item{display:flex;gap:8px;align-items:baseline;padding:5px 0;font-size:13px}
+.plan-item b{color:var(--blue);font-size:11px;min-width:18px}
+.report{background:#fff;border:1px solid var(--line);border-radius:13px;padding:22px 26px;line-height:1.75}
+.report h1{font-size:20px}.report h2{font-size:16px;margin-top:20px}.report h3{font-size:14px}
+.report table{border-collapse:collapse;width:100%;margin:10px 0}
+.report th,.report td{border:1px solid var(--line);padding:6px 10px;font-size:12px;text-align:left}
+.report th{background:#f6f9fd}
+.report code{background:#f0f4fa;padding:1px 5px;border-radius:4px;font-size:12px}
+.approval-card{border:1px solid var(--line);border-radius:11px;padding:14px 16px;margin-bottom:11px;background:#fff}
+.approval-card .actions{display:flex;gap:8px;margin-top:10px}
+.empty{color:var(--muted);text-align:center;padding:26px 0;font-size:13px}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar">
+  <div class="brand"><div class="logo">A</div><div><strong>AegisFlow</strong><small>PERSONAL AI ADMIN</small></div></div>
+  <div class="nav">
+    <a class="active" onclick="showPage('workbench')"><span>✧</span>工作台</a>
+    <a onclick="showPage('approvals')"><span>✓</span>审批中心 <span id="approvalBadge" style="margin-left:auto;background:#a66b13;color:#fff;border-radius:20px;padding:1px 7px;font-size:10px;display:none">0</span></a>
+  </div>
+  <div style="margin-top:auto;border-top:1px solid #293b54;padding:15px 10px 0;color:#93a5bc;font-size:11px"><span style="display:inline-block;width:7px;height:7px;background:#42c59c;border-radius:50%;margin-right:6px"></span>本机 Agent 在线</div>
+</aside>
+<div class="main">
+<header class="topbar"><div style="color:var(--muted);font-size:12px">AegisFlow / <b id="crumb">工作台</b></div><div style="font-size:12px;color:#66758b">本机模式 · Windows</div></header>
+<div class="content">
+
+<div id="page-workbench">
+  <div class="page-head">
+    <div><div class="eyebrow">PERSONAL COMPUTER INTELLIGENCE</div><h1>Agent 工作台</h1><div class="sub">描述你遇到的电脑问题，Agent 会制定调查计划、调用只读工具收集证据并输出报告。</div></div>
+  </div>
+  <div class="panel">
+    <textarea id="requestInput" placeholder="例如：电脑最近有点卡，帮我查一下是什么原因"></textarea>
+    <div style="display:flex;justify-content:flex-end;margin-top:10px">
+      <button class="btn primary" id="submitBtn" onclick="submitTask()">✧ 发起调查</button>
+    </div>
+  </div>
+  <div class="panel" id="taskPanel" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div><b id="taskTitle">调查任务</b><div class="tl-meta" id="taskMeta"></div></div>
+      <span class="status running" id="taskStatus">运行中</span>
+    </div>
+    <ul class="timeline" id="timeline"></ul>
+  </div>
+  <div class="panel" id="reportPanel" style="display:none">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <b>调查报告</b><span class="tl-meta" id="reportMeta"></span>
+    </div>
+    <div class="report" id="reportBody"></div>
+  </div>
+</div>
+
+<div id="page-approvals" style="display:none">
+  <div class="page-head">
+    <div><div class="eyebrow">HUMAN IN THE LOOP</div><h1>审批中心</h1><div class="sub">高风险操作需要人工确认后才会执行。</div></div>
+  </div>
+  <div class="panel">
+    <div id="approvalList"><div class="empty">暂无待审事项</div></div>
+  </div>
+</div>
+
+</div>
+</div>
+</div>
+<script>
+let currentTaskId = null;
+let lastEventId = 0;
+
+function showPage(name) {
+  document.getElementById("page-workbench").style.display = name === "workbench" ? "" : "none";
+  document.getElementById("page-approvals").style.display = name === "approvals" ? "" : "none";
+  document.getElementById("crumb").textContent = name === "workbench" ? "工作台" : "审批中心";
+  document.querySelectorAll(".nav a").forEach((a, i) => a.classList.toggle("active", (name === "workbench") === (i === 0)));
+  if (name === "approvals") loadApprovals();
+}
+
+async function submitTask() {
+  const input = document.getElementById("requestInput");
+  const text = input.value.trim();
+  if (!text) return alert("请描述你要调查的问题");
+  const btn = document.getElementById("submitBtn");
+  btn.disabled = true;
+  btn.textContent = "提交中…";
+  try {
+    const resp = await fetch("/api/v1/tasks", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({request: text}),
+    });
+    if (!resp.ok) throw new Error("HTTP " + resp.status);
+    const task = await resp.json();
+    currentTaskId = task.id;
+    startStream();
+  } catch (e) {
+    alert("提交失败：" + e.message);
+    btn.disabled = false;
+    btn.textContent = "✧ 发起调查";
+  }
+}
+
+function startStream() {
+  document.getElementById("taskPanel").style.display = "";
+  document.getElementById("reportPanel").style.display = "none";
+  document.getElementById("timeline").innerHTML = "";
+  setTaskStatus("running", "运行中");
+  const es = new EventSource("/api/v1/tasks/" + currentTaskId + "/events?after=" + lastEventId);
+  es.onmessage = (msg) => {
+    if (msg.lastEventId) lastEventId = parseInt(msg.lastEventId, 10);
+    const event = JSON.parse(msg.data);
+    renderEvent(event);
+    if (event.type === "task_completed" || event.type === "task_failed") {
+      es.close();
+      resetSubmitBtn();
+    }
+  };
+  es.onerror = () => {
+    es.close();
+    resetSubmitBtn();
+  };
+}
+
+function resetSubmitBtn() {
+  const btn = document.getElementById("submitBtn");
+  btn.disabled = false;
+  btn.textContent = "✧ 发起调查";
+}
+
+function setTaskStatus(cls, text) {
+  const el = document.getElementById("taskStatus");
+  el.className = "status " + cls;
+  el.textContent = text;
+}
+
+function addTimeline(title, meta, body) {
+  const li = document.createElement("li");
+  const t = document.createElement("div");
+  t.className = "tl-title";
+  t.textContent = title;
+  const m = document.createElement("div");
+  m.className = "tl-meta";
+  m.textContent = meta;
+  li.appendChild(t);
+  li.appendChild(m);
+  if (body) {
+    const div = document.createElement("div");
+    div.className = "tl-body";
+    div.textContent = body;
+    li.appendChild(div);
+  }
+  document.getElementById("timeline").appendChild(li);
+}
+
+function renderEvent(event) {
+  if (event.type === "task_started") {
+    document.getElementById("taskMeta").textContent = "Run " + event.run_id.slice(0, 8) + " · " + new Date().toLocaleTimeString();
+    addTimeline("任务已启动", event.request);
+  } else if (event.type === "plan_created") {
+    const li = document.createElement("li");
+    const t = document.createElement("div");
+    t.className = "tl-title";
+    t.textContent = "调查计划（" + event.plan.length + " 步）";
+    li.appendChild(t);
+    event.plan.forEach((step, i) => {
+      const item = document.createElement("div");
+      item.className = "plan-item";
+      const b = document.createElement("b");
+      b.textContent = i + 1;
+      const span = document.createElement("span");
+      span.textContent = step;
+      item.appendChild(b);
+      item.appendChild(span);
+      li.appendChild(item);
+    });
+    document.getElementById("timeline").appendChild(li);
+  } else if (event.type === "step_started") {
+    addTimeline("步骤 " + (event.step_index + 1) + "：" + event.step, "");
+  } else if (event.type === "tool_called") {
+    addTimeline(
+      "调用工具 " + event.tool + (event.is_new ? "" : "（缓存）"),
+      "参数：" + event.args,
+      event.result
+    );
+  } else if (event.type === "task_completed") {
+    setTaskStatus("completed", "已完成");
+    addTimeline("调查完成", "Token 用量：" + event.total_tokens);
+    showReport(event.report);
+  } else if (event.type === "task_failed") {
+    setTaskStatus("failed", "失败");
+    addTimeline("任务失败", event.error);
+  }
+}
+
+function showReport(markdown) {
+  document.getElementById("reportPanel").style.display = "";
+  document.getElementById("reportMeta").textContent = "生成于 " + new Date().toLocaleTimeString();
+  const body = document.getElementById("reportBody");
+  if (window.marked) {
+    body.innerHTML = marked.parse(markdown);
+  } else {
+    body.textContent = markdown;
+  }
+}
+
+async function loadApprovals() {
+  const resp = await fetch("/api/v1/approvals?status=pending");
+  const list = await resp.json();
+  const container = document.getElementById("approvalList");
+  container.innerHTML = "";
+  const badge = document.getElementById("approvalBadge");
+  badge.style.display = list.length ? "" : "none";
+  badge.textContent = list.length;
+  if (!list.length) {
+    container.innerHTML = '<div class="empty">暂无待审事项</div>';
+    return;
+  }
+  for (const a of list) {
+    const card = document.createElement("div");
+    card.className = "approval-card";
+    const title = document.createElement("b");
+    title.textContent = a.tool_name;
+    const reason = document.createElement("p");
+    reason.style.cssText = "color:var(--muted);font-size:12px;margin:6px 0 0";
+    reason.textContent = a.reason + " · 参数：" + a.args_json;
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const okBtn = document.createElement("button");
+    okBtn.className = "btn primary";
+    okBtn.textContent = "批准";
+    okBtn.onclick = () => decide(a.id, "approve");
+    const noBtn = document.createElement("button");
+    noBtn.className = "btn danger";
+    noBtn.textContent = "拒绝";
+    noBtn.onclick = () => decide(a.id, "reject");
+    actions.appendChild(okBtn);
+    actions.appendChild(noBtn);
+    card.appendChild(title);
+    card.appendChild(reason);
+    card.appendChild(actions);
+    container.appendChild(card);
+  }
+}
+
+async function decide(id, action) {
+  const resp = await fetch("/api/v1/approvals/" + id + "/decision", {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({action: action}),
+  });
+  if (!resp.ok) {
+    const err = await resp.json().catch(() => ({}));
+    alert("操作失败：" + (err.detail || resp.status));
+  }
+  loadApprovals();
+}
+
+loadApprovals();
+</script>
+</body>
+</html>
+</style>
