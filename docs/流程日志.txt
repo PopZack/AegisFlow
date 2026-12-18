@@ -928,3 +928,216 @@ app.mount("/", StaticFiles(directory="static", html=True), name="static")   stat
 【端到端】SSE 流验证：29 个事件按序推送——task_started → plan_created（5 步计划）→ step_started×5 → tool_called×22（含 is_new:false 去重标注 10 次）→ task_completed（完整报告 + token 19934），终态自动关流
 【验证】浏览器实测前端：侧边栏/工作台/审批中心渲染正确，页面切换正常；实测中页面完整实时渲染 30 个 SSE 事件（计划/步骤/工具调用/完成），按钮状态随任务生命周期正确切换
 【验收】V6 标准全过：实时看到计划 ✓、工具调用 ✓、证据 ✓、任务状态 ✓；断线续传（?after=N）机制就绪；审批中心可用
+【Git 提交】020add9 V6 完成：SSE 实时事件流 + 前端工作台，7 文件 443 行新增
+【推送】经 7888 代理推送成功（25a82d0..020add9），V6 全部工作已上远端
+【V4 开始】方向获批：MCP + Skill（FastMCP 独立 Server + Client 发现白名单注册 + 3 个场景 Skill），MCP 工具不自动信任，白名单放行 + V3 闸门照走
+【环境】uv add mcp（官方 Python SDK：FastMCP 服务端 + ClientSession 客户端，stdio transport）
+第二十四个文件：`app/mcp_server/server.py`（独立 MCP Server，44 行）+ 空 __init__.py
+"""AegisFlow Local System MCP Server：把只读工具暴露为标准 MCP 协议（stdio）。"""   模块 docstring
+from mcp.server.fastmcp import FastMCP   FastMCP 服务端类（装饰器自动生成 schema）
+from app.tools import readonly   只读工具模块别名导入（handler 复用源，避免装饰同名覆盖）
+mcp = FastMCP("aegisflow-local")   Server 实例，名 aegisflow-local
+@mcp.tool()   装饰器注册工具 1
+def get_system_metrics() -> dict:   工具 1 镜像定义
+    """获取当前系统的 CPU 使用率、内存使用率和操作系统信息。"""   MCP 工具描述
+    return readonly.get_system_metrics()   复用本地实现
+@mcp.tool()   装饰器注册工具 2
+def list_processes(sort_by: str = "cpu", limit: int = 10) -> list[dict]:   工具 2 镜像（带参数）
+    """列出当前运行的进程，可按 CPU 或内存排序，返回前 N 个。"""   描述
+    return readonly.list_processes(sort_by=sort_by, limit=limit)   复用本地实现
+@mcp.tool()   装饰器注册工具 3
+def get_disk_usage(path: str = "C:\\") -> dict:   工具 3 镜像
+    """读取指定路径所在磁盘的容量、已用、剩余和使用率，默认 C 盘。"""   描述
+    return readonly.get_disk_usage(path=path)   复用本地实现
+@mcp.tool()   装饰器注册工具 4
+def list_listening_ports() -> list[dict]:   工具 4 镜像
+    """列出本机所有监听端口及其对应进程，用于排查端口占用和可疑服务。"""   描述
+    return readonly.list_listening_ports()   复用本地实现
+@mcp.tool()   装饰器注册工具 5
+def inspect_python_env() -> dict:   工具 5 镜像
+    """检查当前 Python 环境：版本、解释器路径、是否在虚拟环境中。"""   描述
+    return readonly.inspect_python_env()   复用本地实现
+if __name__ == "__main__":   独立执行入口
+    mcp.run()   stdio transport 启动
+app/mcp_server/__main__.py（2 行）：
+from app.mcp_server.server import mcp   导入 Server 实例
+mcp.run()   stdio 启动（python -m app.mcp_server 可执行）
+第二十五个文件：`app/mcp/client.py`（MCP Client，60 行）+ 空 __init__.py
+"""MCP Client：连接本地 MCP Server，发现工具并按白名单注册。"""   模块 docstring
+import logging   日志
+import sys   取当前解释器路径（spawn Server 用）
+from mcp import ClientSession, StdioServerParameters   客户端会话+启动参数
+from mcp.client.stdio import stdio_client   stdio 传输客户端
+from app.core.config import settings   白名单配置
+from app.tools.registry import ToolDefinition, registry   注册中心
+logger = logging.getLogger(__name__)   模块 logger
+def _make_mcp_handler(tool_name: str):   按需重连执行器工厂
+    def handler(**kwargs):   同步 handler（适配 _execute_tool 同步调用）
+        params = StdioServerParameters(command=sys.executable, args=["-m", "app.mcp_server"])   spawn Server 子进程参数
+        with stdio_client(params) as (read, write):   stdio 连接
+            with ClientSession(read, write) as session:   客户端会话
+                session.initialize()   初始化握手
+                result = session.call_tool(tool_name, kwargs)   MCP 协议调用工具
+                texts = [c.text for c in result.content if hasattr(c, "text")]   content 解析取 text
+                return texts[0] if texts else str(result.content)   返回文本或字符串化内容
+    return handler   返回闭包
+def discover_and_register() -> None:   发现+注册主函数
+    params = StdioServerParameters(command=sys.executable, args=["-m", "app.mcp_server"])   spawn 参数
+    rejected = skipped = registered = 0   三计数清零
+    with stdio_client(params) as (read, write):   stdio 连接
+        with ClientSession(read, write) as session:   会话
+            session.initialize()   握手
+            tools = session.list_tools().tools   发现工具列表
+            logger.info("MCP 发现 %d 个工具", len(tools))   发现日志
+            for tool in tools:   遍历工具
+                if tool.name not in settings.mcp_allowed_tools:   白名单检查
+                    logger.warning("MCP 工具 %s 不在白名单，拒绝注册", tool.name)   拒绝日志
+                    rejected += 1   拒绝计数
+                elif registry.get(tool.name) is not None:   已注册检查
+                    skipped += 1   跳过计数（本地优先）
+                else:   新工具注册分支
+                    registry.register(ToolDefinition(name=tool.name, description=tool.description or "", input_schema=tool.inputSchema, handler=_make_mcp_handler(tool.name)))   注册 MCP 工具
+                    registered += 1   注册计数
+    logger.info("MCP 发现完成：共 %d，白名单拒绝 %d，跳过已注册 %d，新注册 %d", len(tools), rejected, skipped, registered)   汇总日志
+【注】client.py 当前为同步写法，SDK 实为 async——待修正（修正时逐行报审）
+config.py 加白名单（8 行）：
+    mcp_allowed_tools: list[str] = [   白名单清单开始（MCP 工具不自动信任）
+        "get_system_metrics",   工具 1
+        "list_processes",   工具 2
+        "get_disk_usage",   工具 3
+        "list_listening_ports",   工具 4
+        "inspect_python_env",   工具 5
+    ]   清单结束
+main.py 改动（2 行）：
+from app.mcp.client import discover_and_register   导入发现函数
+    discover_and_register()   lifespan 启动时调用（待改 await）
+【事故】第一次 MCP 验证失败：包缺 __main__.py，python -m 报错 → 补建 __main__.py
+【事故】第二次验证失败：uv add mcp 装到 2.x，FastMCP 已改名 MCPServer（API 大变）→ uv add "mcp<2" 降级 1.x 稳定 API
+【补记】_verify_mcp.py 临时验证脚本（async 连接 → list_tools → call_tool 实测，验证后删）
+【待办】① 验证命令被自动审批拦截待批；② client.py async 修正待逐行报审
+client.py async 修正第一批（10 行，获批写入）：
+import asyncio   新增：同步 handler 用 asyncio.run 包装 async 调用
+import logging   日志（原行）
+import sys   取当前解释器路径（原行）
+from mcp import ClientSession, StdioServerParameters   客户端会话+启动参数（原行）
+from mcp.client.stdio import stdio_client   stdio 传输客户端（原行）
+from app.core.config import settings   白名单配置（原行）
+from app.tools.registry import ToolDefinition, registry   注册中心（原行）
+logger = logging.getLogger(__name__)   模块 logger（原行）
+async def _call_mcp(tool_name: str, kwargs: dict):   新增 async 单次调用函数（SDK 全 async），函数体下一批报审
+第二批 _call_mcp 函数体（9 行，获批写入）：
+    """单次 MCP 工具调用（新开连接）。"""   docstring
+    params = StdioServerParameters(command=sys.executable, args=["-m", "app.mcp_server"])   spawn Server 子进程参数
+    async with stdio_client(params) as (read, write):   async stdio 连接（原 with 改 async with）
+    async with ClientSession(read, write) as session:   async 客户端会话
+        await session.initialize()   await 初始化握手
+        result = await session.call_tool(tool_name, kwargs)   await MCP 协议调用工具
+        texts = [c.text for c in result.content if hasattr(c, "text")]   content 解析取 text
+        return texts[0] if texts else str(result.content)   返回文本或字符串化内容
+第三批 _make_mcp_handler 改造（8 行，获批写入，替换原同步版）：
+def _make_mcp_handler(tool_name: str):   handler 工厂（不变）
+    """构造同步 handler（asyncio.run 包装 async 调用，适配同步 _execute_tool）。"""   docstring 更新
+    def handler(**kwargs):   同步 handler（签名不变，_execute_tool 同步调用兼容）
+        return asyncio.run(_call_mcp(tool_name, kwargs))   核心改动：asyncio.run 新开事件循环跑 async 调用（原同步 stdio 逻辑删除）
+    return handler   返回闭包（不变）
+第四批 discover_and_register async 化前半（10 行，获批写入）：
+async def discover_and_register() -> None:   改 async（lifespan 里 await 调用）
+    """连接 MCP Server 发现工具：白名单外的拒绝；已注册的跳过（本地优先）。"""   docstring（不变）
+    params = StdioServerParameters(command=sys.executable, args=["-m", "app.mcp_server"])   spawn 参数（不变）
+    rejected = skipped = registered = 0   三计数（不变）
+    async with stdio_client(params) as (read, write):   改 async with
+    async with ClientSession(read, write) as session:   改 async with
+        await session.initialize()   改 await
+        tools = (await session.list_tools()).tools   改 await（list_tools 返回协程，await 后取 .tools）
+第五批 循环体（10 行，获批确认——async 化未改动此段，与文件一致）：
+            logger.info("MCP 发现 %d 个工具", len(tools))   发现日志
+            for tool in tools:   遍历工具
+                if tool.name not in settings.mcp_allowed_tools:   白名单检查
+                    logger.warning("MCP 工具 %s 不在白名单，拒绝注册", tool.name)   拒绝日志
+                    rejected += 1   拒绝计数
+                elif registry.get(tool.name) is not None:   已注册检查
+                    skipped += 1   跳过计数（本地优先）
+                else:   新工具注册分支
+                    registry.register(ToolDefinition(   注册开始
+第六批 注册参数+汇总（10 行，与原版一致无改动）：
+                        name=tool.name   工具名
+                        description=tool.description or ""   描述（空则空串）
+                        input_schema=tool.inputSchema   MCP schema
+                        handler=_make_mcp_handler(tool.name)   MCP 执行器
+                    ))   关闭构造
+                    registered += 1   注册计数
+    logger.info("MCP 发现完成：共 %d，白名单拒绝 %d，跳过已注册 %d，新注册 %d", len(tools), rejected, skipped, registered)   汇总日志，client.py async 修正完成（65 行）
+main.py 配套改动（1 行，获批写入）：
+    await discover_and_register()   discover_and_register 已改 async，lifespan 内 await 调用（原同步调用只会拿到协程对象不执行）
+【验证】ast.parse 语法校验通过（client.py/main.py/server.py 三文件）
+【验证】MCP 协议闭环实测通过：list_tools 发现 5 工具（get_system_metrics/list_processes/get_disk_usage/list_listening_ports/inspect_python_env）；call_tool 真实调用 get_system_metrics 成功（CPU 14.9%、内存 89.8%、Windows 11）——独立 Server 暴露只读能力验收达成
+【清理】删除临时验证脚本 _verify_mcp.py（使命完成）
+第二十六个文件：`app/skills/skills.py`（场景 Skill，约 55 行）+ 空 __init__.py
+第一批（10 行，获批写入）：
+"""场景 Skill：按任务匹配的领域提示词包。"""   模块 docstring
+from dataclasses import dataclass   数据类装饰器
+@dataclass   自动生成 init/repr
+class Skill:   Skill 定义
+    name: str   技能名
+    description: str   描述
+    keywords: list[str]   匹配关键词
+    prompt: str   领域经验提示词
+SKILLS: list[Skill] = [   技能注册列表开始
+    Skill( + name="windows_performance",   第一个 Skill（Windows 性能）
+第二批（10 行，获批写入）：
+        description="Windows 性能排查",   技能描述
+        keywords=["卡", "慢", "卡顿", "性能", "cpu", "内存", "memory", "performance", "slow"],   中英文关键词（任务文本命中即匹配）
+        prompt="排查 Windows 性能问题的建议路径：..."   领域经验（隐式拼接为一条）：整体指标→内存/CPU 排序找大户→磁盘→MemCompression 信号
+    ),   关闭第一个 Skill
+    Skill( + name="python_environment",   第二个 Skill 开始（Python 环境）
+第三批（8 行，获批写入）：
+        description="Python 环境诊断",   技能描述
+        keywords=["python", "依赖", "虚拟环境", "pip", "venv", "import"],   Python 环境类关键词（任务文本命中即匹配）
+        prompt="诊断 Python 环境问题的建议：1) 先查 Python 版本和解释器路径（是否在虚拟环境中）；"   领域经验第一段
+               "2) 检查系统整体状态排除资源问题；"   第二段：先排除资源问题再查环境
+               "3) 列出进程看是否有多个 python.exe 实例冲突。",   第三段：多实例冲突检查，三段隐式拼接为一条
+    ),   关闭第二个 Skill
+    Skill(   第三个 Skill 开始
+        name="docker_troubleshooting",   技能名（Docker 排查）
+第四批（7 行，获批写入）：
+        description="Docker 排查",   技能描述
+        keywords=["docker", "容器", "container", "镜像", "image"],   Docker 类关键词（任务文本命中即匹配）
+        prompt="排查 Docker 问题的建议：1) 检查系统资源（CPU/内存/磁盘——Docker 对资源敏感）；"   领域经验第一段
+               "2) 列出进程找 docker/com.docker 相关进程是否在运行；"   第二段：确认 Docker 进程（Docker Desktop 为 com.docker.*）在运行
+               "3) 检查监听端口（2375/2376 Docker API、容器映射端口）。",   第三段：Docker API 端口检查，三段隐式拼接为一条
+    ),   关闭第三个 Skill
+]   关闭 SKILLS 列表，三个内置技能定义完成
+第五批（7 行 + 2 空行，获批写入）：
+def match_skill(request: str) -> Skill | None:   匹配函数签名：输入任务文本，命中返回 Skill，未命中返回 None
+    """按任务文本匹配 Skill：关键词任一命中返回第一个。"""   docstring，说明匹配规则
+    text = request.lower()   任务文本小写化，让"CPU"也能命中关键词"cpu"
+    for skill in SKILLS:   按注册顺序遍历三个技能
+        if any(kw in text for kw in skill.keywords):   任一关键词出现在任务文本中即命中
+            return skill   返回第一个命中的技能（排前面的优先）
+    return None   全部未命中返回 None，调用方不加领域提示词，skills.py 完成（46 行）
+nodes.py 集成 Skill（plan_node，6 新增 + 1 修改，获批写入）：
+from app.skills import match_skill   导入匹配函数（import 区，按字母序插在 llm 与 tools 之间）
+    skill = match_skill(state["request"])   用任务原文匹配技能，未命中为 None
+    skill_hint = f"\n领域经验：{skill.prompt}" if skill else ""   命中构造领域经验后缀，未命中空串不影响原提示词
+    if skill:   仅命中时发布事件
+        logger.info("命中场景 Skill：%s", skill.name)   日志可见，便于验收验证
+        bus.publish(state["task_id"], {"type": "skill_loaded", "skill": skill.name})   发 skill_loaded 事件，前端工作台实时可见
+【修改】{"role": "system", "content": PLAN_PROMPT + skill_hint},   领域经验拼进规划系统提示词（原为 PLAN_PROMPT），LLM 生成计划时参考
+【验证】ast.parse 语法校验通过（skills.py/nodes.py 两文件）
+【事故】match_skill 验证第一次失败：ImportError "cannot import name 'match_skill' from 'app.skills' (unknown location)"——检查发现 app/skills/ 缺 __init__.py（此前会话中断未建成），Python 视为命名空间包导致导入失败
+【修复】补建空 app/skills/__init__.py（与其他 9 个包一致），获批执行
+【事故】第二次失败：ImportError "cannot import name 'match_skill' from 'app.skills'（指向 __init__.py）"——包已识别但 match_skill 在 skills.py 模块内，空 __init__.py 不自动导出
+【修复】__init__.py 写入 1 行（获批）：
+from app.skills.skills import match_skill   包公共接口惯例：__init__.py 导出公共 API，nodes.py 的 from app.skills import match_skill 无需改动
+【验证】match_skill 三场景实测通过：卡顿任务 → windows_performance；docker任务 → docker_troubleshooting；无关任务 → None——Skill 关键词匹配验收达成
+【V4 验收演示】（获批执行，方案 A：先完整验收再提交）
+【操作】后台启动服务：uv run uvicorn app.main:app --host 127.0.0.1 --port 8000，8 秒后探活 /docs 返回 200
+【事故】curl 提交中文 JSON body 报 400（"There was an error parsing the body"，Git Bash 转义问题），改用 Python urllib 提交成功 201
+【操作】提交验收任务：POST /api/v1/tasks {"request": "电脑最近很卡顿，帮我排查一下原因"}，任务 ID 203ef82a-4fa9-49eb-a45c-d33b08144c5b
+【验证】服务启动日志：MCP 发现 5 个工具；MCP 发现完成：共 5，白名单拒绝 0，跳过已注册 5，新注册 0——本地优先策略生效（5 工具本地已注册，MCP 发现的同名全部跳过）
+【验证】服务日志：命中场景 Skill：windows_performance——Skill 按任务加载确认
+【验证】SSE 事件流：skill_loaded 事件 {"type": "skill_loaded", "skill": "windows_performance"}；plan_created 计划 6 步：查看系统整体 CPU 和内存使用率→按内存占用排序→按 CPU 占用排序→检查 MemCompression→查看磁盘剩余空间→查看磁盘读写活动——计划完全遵循 windows_performance 领域经验路径
+【验证】任务 completed：报告定位内存 89.3% 为主因（Trae CN 8 进程合计约 2.7GB、单进程 CPU 69.9% 等），工具执行轨迹 get_system_metrics→list_processes×3→get_disk_usage×2，指纹去重生效 4 次（"指纹重复，返回缓存结果"）
+【操作】停止服务（StopCommand）
+V4 验收标准全部达成：①独立本机 MCP Server 暴露只读能力（协议闭环前验）②Skill 按任务加载（skill_loaded 事件+命中日志+计划路径三重证据）③发现工具后仍需本地白名单与 Harness 授权（白名单机制+本地优先跳过）——V4 全部完成
+

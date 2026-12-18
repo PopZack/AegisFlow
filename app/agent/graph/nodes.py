@@ -12,6 +12,7 @@ from app.core.events import bus
 from app.db.database import SessionLocal
 from app.db.models import Approval, Evidence, ToolCall
 from app.llm.provider import chat
+from app.skills import match_skill
 from app.tools.registry import registry
 
 logger = logging.getLogger(__name__)
@@ -21,9 +22,14 @@ MAX_CALLS_PER_STEP = 3
 
 def plan_node(state: GraphState) -> dict:
     """规划节点：LLM 根据任务生成调查计划。"""
+    skill = match_skill(state["request"])
+    skill_hint = f"\n领域经验：{skill.prompt}" if skill else ""
+    if skill:
+        logger.info("命中场景 Skill：%s", skill.name)
+        bus.publish(state["task_id"], {"type": "skill_loaded", "skill": skill.name})
     response = chat(
         [
-            {"role": "system", "content": PLAN_PROMPT},
+            {"role": "system", "content": PLAN_PROMPT + skill_hint},
             {"role": "user", "content": state["request"]},
         ]
     )

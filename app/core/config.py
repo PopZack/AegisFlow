@@ -7,6 +7,13 @@ class Settings(BaseSettings):
     llm_model: str = "glm-5.3"
     agent_max_steps: int = 12
     token_budget: int = 50000
+    mcp_allowed_tools: list[str] = [
+        "get_system_metrics",
+        "list_processes",
+        "get_disk_usage",
+        "list_listening_ports",
+        "inspect_python_env",
+    ]
     database_url: str = "sqlite:///aegisflow.db"
     log_level: str = "INFO"
 
