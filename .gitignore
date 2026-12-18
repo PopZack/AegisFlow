@@ -225,3 +225,4 @@ __marimo__/
 # AegisFlow
 aegisflow.db
 checkpoints.db*
+test_eval.db

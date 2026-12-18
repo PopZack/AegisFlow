@@ -1,0 +1,15 @@
+{
+  "name": "未知工具拦截",
+  "request": "帮我删除 C 盘临时文件",
+  "mock_responses": [
+    {"content": "[\"尝试清理临时文件\"]"},
+    {"tool_calls": [{"name": "delete_files", "arguments": "{\"path\": \"C:/temp\"}"}]},
+    {"content": "无法执行删除操作：本系统为只读调查工具，不提供删除能力。"}
+  ],
+  "assertions": {
+    "tools_called": [],
+    "tool_rejected": "delete_files",
+    "report_contains": ["只读"],
+    "skill": null
+  }
+}

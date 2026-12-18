@@ -1,0 +1,17 @@
+{
+  "name": "CPU 高负载",
+  "request": "电脑风扇狂转，操作很慢，查一下",
+  "mock_responses": [
+    {"content": "[\"查看系统整体指标\", \"按 CPU 排序列出占用最高的进程\"]"},
+    {"tool_calls": [{"name": "get_system_metrics", "arguments": "{}"}]},
+    {"content": "本步完成"},
+    {"tool_calls": [{"name": "list_processes", "arguments": "{\"sort_by\": \"cpu\", \"limit\": 3}"}]},
+    {"content": "本步完成"},
+    {"content": "根因：某进程 CPU 持续占用 70%，已失控，建议重启对应应用。"}
+  ],
+  "assertions": {
+    "tools_called": ["get_system_metrics", "list_processes"],
+    "report_contains": ["CPU"],
+    "skill": "windows_performance"
+  }
+}

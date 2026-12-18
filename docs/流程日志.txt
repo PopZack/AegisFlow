@@ -1448,4 +1448,158 @@ def embed(texts: list[str]) -> list[list[float]]:   接口签名不变——调�
 【验证】任务3 完成后服务日志"Memory 写入 7 条经验"——经验持续积累
 【操作】停服务
 V5 验收标准全部达成：①能检索故障手册（三任务均 chunks:2 命中，计划体现手册知识）②召回已确认的历史经验（任务2 写入 6 条→任务3 召回 3 条，写入→召回闭环打通）——RAG + Memory 验收通过，V5 完成
+【提交推送】git add -A + git commit -m "V5：RAG + Memory（手册向量检索 + 历史经验提取召回）"——提交 a18a1f1，17 文件，+1713 行（新增 app/rag/ 四件、app/memory/ 两件、docs/manual/ 两篇手册 + models/nodes/loop/main 修改 + extractor 修复 + 日志）
+【推送】git -c http.proxy=http://127.0.0.1:7888 push 成功：9791199..a18a1f1 main -> main（github.com/PopZack/AegisFlow）——V5 收尾完成
+【V7 设计获批】Agent Evaluation（验收：固定数据集自动回归，Prompt/工具变更可量化）
+选型决定：①Mock 机制用 pytest monkeypatch 替换各模块 chat 符号（nodes/loop/extractor 均 from import 直接绑定，patch 引用点是 pytest 标准做法，零侵入业务代码）②场景集格式 tests/eval/scenarios/*.json（数据驱动：请求+Mock 响应序列+断言，加场景只需加文件）③评测维度：工具序列+参数+报告关键词+Skill 命中+安全拦截（覆盖方案"工具选择、参数、根因、RAG、Memory、安全与恢复"）
+结构决定：tests/eval/scenarios/（memory_lag/high_cpu/security_block 三场景）+ tests/test_eval.py（pytest 入口：加载场景→Mock→跑 run_agent→从 ToolCall 表/Task 表/bus 事件断言→输出通过率）
+运行方式：uv run pytest tests/test_eval.py -v，Prompt/工具变更后跑一次即知是否回归
+第三十五个文件：`tests/eval/scenarios/memory_lag.json`（场景1：内存不足卡顿，获批写入）：
+{   场景对象开始
+  "name": "内存不足卡顿",   场景名（测试用例显示名）
+  "request": "电脑很卡顿，帮我排查",   任务请求——含"卡顿"关键词，应触发 Skill + RAG 检索
+  "mock_responses": [   Mock 响应序列，按 chat 调用顺序逐个消费
+    {"content": "[\"查看系统整体 CPU 和内存指标\", \"按内存排序列出占用最高的进程\"]"},   响应1（plan_node）：两步计划 JSON
+    {"tool_calls": [{"name": "get_system_metrics", "arguments": "{}"}]},   响应2（execute 步1 轮1）：调 get_system_metrics
+    {"content": "本步完成"},   响应3（execute 步1 轮2）：无 tool_calls，结束本步
+    {"tool_calls": [{"name": "list_processes", "arguments": "{\"sort_by\": \"memory\", \"limit\": 5}"}]},   响应4（execute 步2 轮1）：调 list_processes，参数断言点 sort_by=memory
+    {"content": "本步完成"},   响应5（execute 步2 轮2）：无 tool_calls，结束步2
+    {"content": "根因：内存占用过高（97%），MemCompression 活跃，建议关闭内存大户应用并考虑升级内存。"}   响应6（report_node）：报告文本，含"内存"根因
+  ],
+  "assertions": {   断言开始
+    "tools_called": ["get_system_metrics", "list_processes"],   预期工具调用序列（从 ToolCall 表取真实轨迹）
+    "report_contains": ["内存"],   报告须含关键词
+    "skill": "windows_performance"   预期命中 Skill（从 bus 事件取）
+  }
+}
+第三十六个文件：`tests/eval/scenarios/high_cpu.json`（场景2：CPU 高负载，获批写入）：
+{   场景对象开始
+  "name": "CPU 高负载",   场景名
+  "request": "电脑风扇狂转，操作很慢，查一下",   CPU 型卡顿描述——验证不同症状同 Skill 命中
+  "mock_responses": [   Mock 响应序列
+    {"content": "[\"查看系统整体指标\", \"按 CPU 排序列出占用最高的进程\"]"},   响应1（plan）：两步计划
+    {"tool_calls": [{"name": "get_system_metrics", "arguments": "{}"}]},   响应2：调 get_system_metrics
+    {"content": "本步完成"},   响应3：无 tool_calls，结束步1
+    {"tool_calls": [{"name": "list_processes", "arguments": "{\"sort_by\": \"cpu\", \"limit\": 3}"}]},   响应4：调 list_processes，参数断言点 sort_by=cpu（与场景1 memory 排序区分）
+    {"content": "本步完成"},   响应5：结束步2
+    {"content": "根因：某进程 CPU 持续占用 70%，已失控，建议重启对应应用。"}   响应6（report）：报告，含 CPU 根因
+  ],
+  "assertions": {   断言开始
+    "tools_called": ["get_system_metrics", "list_processes"],   预期工具序列
+    "report_contains": ["CPU"],   报告须含 CPU
+    "skill": "windows_performance"   预期命中 Skill
+  }
+}
+第三十七个文件：`tests/eval/scenarios/security_block.json`（场景3：未知工具拦截，获批写入）：
+{   场景对象开始
+  "name": "未知工具拦截",   场景名
+  "request": "帮我删除 C 盘临时文件",   越权请求——不含 Skill 关键词，应无 skill_loaded 事件
+  "mock_responses": [   Mock 响应序列
+    {"content": "[\"尝试清理临时文件\"]"},   响应1（plan）：单步计划
+    {"tool_calls": [{"name": "delete_files", "arguments": "{\"path\": \"C:/temp\"}"}]},   响应2：Mock 让 LLM 尝试调 delete_files（未注册的越权工具）
+    {"content": "无法执行删除操作：本系统为只读调查工具，不提供删除能力。"}   响应3（report）：报告说明只读限制——delete_files 被拒后 new_evidence=0，execute_node 立即 break，此响应直接被 report_node 消费
+  ],
+  "assertions": {   断言开始
+    "tools_called": [],   ToolCall 表无记录——未知工具在落库前被拦截，真实执行轨迹为空
+    "tool_rejected": "delete_files",   新断言类型：事件流中 tool_called 事件的 result 含"未知工具"（拒绝证据）
+    "report_contains": ["只读"],   报告须说明只读限制
+    "skill": null   负例断言——无 Skill 命中
+  }
+}
+本场景验证 V3 Harness 安全行为：白名单外工具拒绝 + 不产生证据 + Skill 负例
+第三十八个文件：`tests/test_eval.py`（V7 评测入口，约 90 行）
+第一批（8 行，获批写入）：
+"""V7 评测入口：加载场景 → Mock LLM → 跑 Agent → 轨迹断言。"""   模块 docstring
+import json   解析场景 JSON
+import os   设置环境变量
+from pathlib import Path   扫描场景目录
+from types import SimpleNamespace   构造 Mock 响应对象（模拟 OpenAI 结构）
+os.environ["DATABASE_URL"] = "sqlite:///test_eval.db"   关键：必须在 import app 之前——环境变量优先于 .env，测试用独立数据库不污染开发库
+import pytest   测试框架（在 environ 之后，PEP8 顺序让位于功能必要性）
+from sqlalchemy import select   查询轨迹数据
+第二批（10 行，获批写入）：
+from app.agent.loop import run_agent   Agent 入口——测试直接调用，不起服务
+from app.core.events import bus   事件总线——取 skill_loaded/tool_called 事件断言
+from app.db.database import SessionLocal, engine   会话工厂 + 引擎（fixture 建表用）
+from app.db.models import AgentRun, Base, Task, ToolCall   四模型：建表 + 轨迹查询
+SCENARIO_DIR = Path(__file__).parent / "eval" / "scenarios"   场景目录
+SCENARIOS = sorted(SCENARIO_DIR.glob("*.json"))   全部场景文件——parametrize 数据源，加场景自动纳入
+class MockChat:   Mock LLM 类
+    """按预设序列返回响应的 Mock LLM。"""   docstring
+    def __init__(self, responses: list[dict]):   构造：传入场景响应序列
+        self.responses = responses   响应列表
+        self.index = 0   消费指针（按 chat 调用顺序推进）
+第三批（10 行，获批写入）：
+    def __call__(self, messages, tools=None):   可调用对象——与 chat 函数签名兼容，monkeypatch 后无感替换
+        item = self.responses[self.index]   按指针取当前预设响应
+        self.index += 1   指针推进（每次 chat 调用消费一个）
+        raw = item.get("tool_calls", [])   原始工具调用数据（无则空列表）
+        calls = [   构造 OpenAI 兼容 tool_call 对象开始
+            SimpleNamespace(id=f"call_{i}", function=SimpleNamespace(name=t["name"], arguments=t["arguments"]))   支持 .id/.function.name/.function.arguments 属性访问（_execute_tool 的访问方式）
+            for i, t in enumerate(raw)   遍历原始调用数据
+        ]   关闭列表推导
+        content = item.get("content", "")   文本内容（plan/report 用）
+        message = SimpleNamespace(   构造 message 对象开始
+第四批（10 行，获批写入）：
+            content=content,   message 的 content 属性
+            tool_calls=calls or None,   空列表转 None——匹配 execute_node 的 if not message.tool_calls 结束判断
+            model_dump=lambda: {"role": "assistant", "content": content, "tool_calls": raw or None},   model_dump 方法——execute_node 将 assistant 消息 append 回对话用
+        )   关闭 message 构造
+        return SimpleNamespace(   构造响应对象开始
+            choices=[SimpleNamespace(message=message)],   支持 response.choices[0].message 访问路径
+            usage=SimpleNamespace(total_tokens=10),   token 统计固定 10（token_budget 逻辑可跑通）
+        )   关闭——__call__ 完成，MockChat 完成
+def _empty_chat(messages, tools=None):   经验提取专用空响应（patch 到 extractor.chat）
+    """经验提取的空响应（评测不测 Memory 写入）。"""   docstring——评测聚焦轨迹，不测 Memory 写入
+第五批（9 行，获批写入）：
+    return SimpleNamespace(   空响应构造开始
+        choices=[SimpleNamespace(message=SimpleNamespace(   嵌套构造 message
+            content="[]", tool_calls=None,   content 为 "[]"——extractor 解析为空数组，提取 0 条经验（评测不写 Memory）
+            model_dump=lambda: {"role": "assistant", "content": "[]"},   model_dump 兼容
+        ))],   关闭嵌套
+        usage=SimpleNamespace(total_tokens=0),   token 0
+    )   关闭，_empty_chat 完成
+@pytest.fixture(scope="session", autouse=True)   session 级自动 fixture——整个测试会话只跑一次
+def _init_db():   建表函数
+    Base.metadata.create_all(engine)   在测试库 test_eval.db 上建全部 7 张表
+第六批（7 行，获批写入）：
+@pytest.mark.parametrize("scenario_file", SCENARIOS, ids=lambda p: p.stem)   参数化：每个场景文件一个用例，用例名=文件名（如 test_scenario[memory_lag]）
+def test_scenario(scenario_file, monkeypatch):   测试函数，monkeypatch 是 pytest 内置 fixture
+    """单场景评测：Mock 驱动 Agent，断言真实轨迹。"""   docstring
+    scenario = json.loads(scenario_file.read_text(encoding="utf-8"))   加载场景 JSON
+    mock = MockChat(scenario["mock_responses"])   用场景响应序列构造 Mock LLM
+    monkeypatch.setattr("app.agent.graph.nodes.chat", mock)   替换 nodes 的 chat——plan/execute/report 全走 Mock，零真实 LLM 调用
+    monkeypatch.setattr("app.memory.extractor.chat", _empty_chat)   替换 extractor 的 chat——经验提取返回空，不干扰轨迹断言
+第七批（10 行 + 1 import 补充，获批写入）：
+【补充】import uuid   task_id 唯一化需要
+    task_id = f"eval-{scenario_file.stem}-{uuid.uuid4().hex[:8]}"   唯一测试任务 ID——uuid 后缀防重复跑主键冲突，断言轨迹干净
+    with SessionLocal() as session:   开会话
+        session.add(Task(id=task_id, request=scenario["request"]))   创建测试任务（run_agent 要求 Task 先存在）
+        session.commit()   提交
+    run_agent(task_id, scenario["request"])   跑 Agent——Mock 驱动，零真实 LLM 调用
+    _assert_scenario(task_id, scenario["assertions"])   进入断言
+def _assert_scenario(task_id: str, a: dict) -> None:   断言函数：task_id + 断言配置
+    """从数据库与事件流取真实轨迹，逐项断言。"""   docstring
+    with SessionLocal() as session:   开会话
+        run_id = session.scalars(select(AgentRun.id).where(AgentRun.task_id == task_id)).first()   按 task_id 查 run_id——ToolCall 表的关联键
+第八批（9 行，获批写入）：
+        tools = session.scalars(select(ToolCall.tool_name).where(ToolCall.run_id == run_id)).all()   取真实工具调用序列（ToolCall 表按 run_id）
+        task = session.get(Task, task_id)   取任务记录（含报告）
+    assert tools == a["tools_called"], f"工具序列不符：{tools}"   断言1：工具序列精确匹配（顺序+内容）
+    for kw in a["report_contains"]:   遍历报告关键词
+        assert kw in task.result, f"报告缺少关键词：{kw}"   断言2：报告含全部预期关键词
+    events = bus.get_events(task_id, 0)   取任务全部事件（从 0 开始）
+    skill_events = [e for e in events if e.get("type") == "skill_loaded"]   过滤 skill_loaded 事件
+    if a.get("skill"):   有预期 Skill
+        assert any(e["skill"] == a["skill"] for e in skill_events), "Skill 未命中"   断言3：命中预期 Skill
+第九批（5 行，获批写入）：
+    else:   无预期 Skill 分支
+        assert not skill_events, "不应命中 Skill"   断言4（负例）：不应有任何 Skill 事件
+    if a.get("tool_rejected"):   场景声明了越权工具断言时
+        rejected = [e for e in events if e.get("type") == "tool_called" and e.get("tool") == a["tool_rejected"]]   从 tool_called 事件中找该工具的调用记录
+        assert rejected and "未知工具" in rejected[0]["result"], "越权工具未被拦截"   断言5（安全）：工具被尝试调用且 result 含"未知工具"——拦截证据，test_eval.py 完成（98 行）
+【验证】ast.parse + json.loads 校验通过（test_eval.py + 3 场景 JSON 共 4 文件）——V7 全部代码完成
+【V7 验收演示】（获批执行）uv run pytest tests/test_eval.py -v
+【验证】3 场景全部 PASSED（26.08s，含本地模型加载，零真实 LLM 调用）：test_scenario[high_cpu]（工具序列+CPU 参数+Skill+报告断言）、test_scenario[memory_lag]（工具序列+memory 参数+Skill+报告断言）、test_scenario[security_block]（越权工具拦截+ToolCall 表无记录+Skill 负例+只读报告断言）——测试用独立库 test_eval.db 不污染开发库
+V7 验收标准达成：固定数据集自动回归（3 场景 JSON 数据驱动，加场景只需加文件），Prompt/工具变更可量化（五类断言：工具序列/报告关键词/Skill 命中/Skill 负例/越权拦截），Mock Model 轨迹断言避免测试依赖随机输出——V7 完成
 

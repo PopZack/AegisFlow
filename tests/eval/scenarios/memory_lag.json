@@ -1,0 +1,17 @@
+{
+  "name": "内存不足卡顿",
+  "request": "电脑很卡顿，帮我排查",
+  "mock_responses": [
+    {"content": "[\"查看系统整体 CPU 和内存指标\", \"按内存排序列出占用最高的进程\"]"},
+    {"tool_calls": [{"name": "get_system_metrics", "arguments": "{}"}]},
+    {"content": "本步完成"},
+    {"tool_calls": [{"name": "list_processes", "arguments": "{\"sort_by\": \"memory\", \"limit\": 5}"}]},
+    {"content": "本步完成"},
+    {"content": "根因：内存占用过高（97%），MemCompression 活跃，建议关闭内存大户应用并考虑升级内存。"}
+  ],
+  "assertions": {
+    "tools_called": ["get_system_metrics", "list_processes"],
+    "report_contains": ["内存"],
+    "skill": "windows_performance"
+  }
+}
