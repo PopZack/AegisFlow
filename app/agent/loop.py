@@ -6,6 +6,9 @@ from app.core.config import settings
 from app.core.events import bus
 from app.db.database import SessionLocal
 from app.db.models import AgentRun, Task, utc_now
+from app.memory.extractor import extract_memories
+from app.memory.store import save_memory
+from app.rag.embedder import embed
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +37,7 @@ def run_agent(task_id: str, request: str) -> str:
         )
         report = result["report"]
         _finish(task_id, run_id, result["total_tokens"], report)
+        _save_memories(task_id, request, report)
         bus.publish(task_id, {"type": "task_completed", "report": report, "total_tokens": result["total_tokens"]})
         return report
     except Exception as e:
@@ -66,3 +70,16 @@ def _fail(task_id: str, run_id: str, error: str) -> None:
         task.result = f"任务执行失败：{error}"
         task.finished_at = utc_now()
         session.commit()
+
+
+def _save_memories(task_id: str, request: str, report: str) -> None:
+    """任务完成后提取并保存可复用经验（失败不阻断）。"""
+    try:
+        memories = extract_memories(request, report)
+        for mem in memories:
+            vector = embed([mem["content"]])[0]
+            save_memory(task_id, mem["content"], mem["confidence"], vector)
+        if memories:
+            logger.info("Memory 写入 %d 条经验", len(memories))
+    except Exception:
+        logger.warning("Memory 提取失败，跳过经验保存")

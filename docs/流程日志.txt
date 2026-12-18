@@ -1140,4 +1140,312 @@ from app.skills.skills import match_skill   包公共接口惯例：__init__.py 
 【验证】任务 completed：报告定位内存 89.3% 为主因（Trae CN 8 进程合计约 2.7GB、单进程 CPU 69.9% 等），工具执行轨迹 get_system_metrics→list_processes×3→get_disk_usage×2，指纹去重生效 4 次（"指纹重复，返回缓存结果"）
 【操作】停止服务（StopCommand）
 V4 验收标准全部达成：①独立本机 MCP Server 暴露只读能力（协议闭环前验）②Skill 按任务加载（skill_loaded 事件+命中日志+计划路径三重证据）③发现工具后仍需本地白名单与 Harness 授权（白名单机制+本地优先跳过）——V4 全部完成
+【提交推送】git add -A + git commit -m "V4：MCP Server/Client + Skill 系统（场景提示词按任务加载）"——提交 9791199，14 文件，+811 行（新增 app/mcp/、app/mcp_server/、app/skills/ 三包 + nodes/config/main 修改 + AGENTS.md 规则更新 + 日志）
+【推送】git -c http.proxy=http://127.0.0.1:7888 push 成功：020add9..9791199 main -> main（github.com/PopZack/AegisFlow）——V4 收尾完成
+【V5 设计获批】RAG + Memory（验收：能检索故障手册，并召回已确认的历史经验）
+选型决定：①Embedding 用智谱 embedding-3 API（与 LLM 同供应商，OpenAI SDK 直接调用，零新依赖）②向量存储用 SQLite 表 + Python 余弦相似度（手册量小，暴力检索毫秒级，零新依赖）③手册来源 docs/manual/*.md（项目内 Markdown，启动导入）
+结构决定：app/rag/（chunker/embedder/store）+ app/memory/（extractor/store）+ models.py 加 2 表（manual_chunks/memories）+ nodes.py plan_node 集成（RAG 检索 + Memory 召回注入，与 Skill 同模式）+ docs/manual/ 示例手册
+数据流：导入（手册→清洗分块→embedding→存表）→检索（任务 embedding→余弦 top-3→注入"参考手册"段）→Memory 写入（任务完成后 LLM 提取已确认事实+置信度→存表）→召回（相似度召回→注入"历史经验"段，TTL 过期排除）
+models.py 扩展第一批（1 修改 + 9 新增，获批写入）：
+【修改】from sqlalchemy import DateTime, Float, Integer, String, Text   加 Float 类型（原无），memories 表置信度字段用
+class ManualChunk(Base):   第 6 张表模型——故障手册分块（RAG 检索单元）
+    __tablename__ = "manual_chunks"   指定表名
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)   分块 ID，整数自增主键
+    source: Mapped[str] = mapped_column(String(200))   来源手册文件名，引用可追溯
+    title: Mapped[str] = mapped_column(String(200))   手册标题，检索命中后展示引用来源
+    content: Mapped[str] = mapped_column(Text)   分块文本，注入提示词的正文
+    embedding_json: Mapped[str] = mapped_column(Text)   向量 JSON（float 列表序列化），余弦检索用
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   导入时间
+第二批（9 行，获批写入）：
+class Memory(Base):   第 7 张表——历史经验（仅已确认事实）
+    __tablename__ = "memories"   指定表名
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)   经验 ID，整数自增主键
+    task_id: Mapped[str] = mapped_column(String(36), index=True)   来源任务 ID，加索引，经验可追溯到原任务
+    content: Mapped[str] = mapped_column(Text)   经验内容（LLM 从报告提取的已确认结论）
+    confidence: Mapped[float] = mapped_column(Float)   置信度 0-1，LLM 提取时评估
+    embedding_json: Mapped[str] = mapped_column(Text)   向量 JSON，召回相似度检索用
+    expires_at: Mapped[datetime] = mapped_column(DateTime)   TTL 过期时间，召回时排除已过期经验
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   写入时间，models.py 扩展完成（7 张表，91 行）
+第二十七个文件：`app/rag/chunker.py`（手册分块）+ 空 __init__.py（app/rag/ 包）
+第一批（8 行，获批写入）：
+"""手册分块：读取 docs/manual/*.md，清洗并按段落分块。"""   模块 docstring
+from pathlib import Path   标准库路径对象，glob 扫描 md 文件
+MANUAL_DIR = Path("docs/manual")   手册目录常量（设计已批的来源位置）
+CHUNK_SIZE = 500   分块目标大小 500 字符（中文手册经验值，embedding 输入友好）
+def load_manuals() -> list[dict]:   入口函数：读全部手册
+    """读取全部手册，返回 [{source, title, chunks}]。"""   返回结构说明：文件名/标题/分块列表
+    manuals = []   结果收集列表
+    for path in sorted(MANUAL_DIR.glob("*.md")):   按文件名排序遍历（导入顺序稳定）
+第二批（11 行，获批写入）：
+        text = path.read_text(encoding="utf-8")   读手册全文，显式 utf-8 防中文乱码
+        title = _extract_title(text, path.stem)   提取标题，文件名（去扩展名）做兜底
+        chunks = _chunk(text)   清洗分块
+        manuals.append({"source": path.name, "title": title, "chunks": chunks})   收集：文件名/标题/分块列表
+    return manuals   返回全部手册，load_manuals 完成
+def _extract_title(text: str, fallback: str) -> str:   标题提取函数
+    """取第一个 # 标题作为手册标题，没有则用文件名。"""   docstring
+    for line in text.splitlines():   逐行扫描
+        if line.startswith("# "):   找 Markdown 一级标题
+            return line[2:].strip()   去掉"# "前缀返回标题文本
+    return fallback   无标题时返回文件名
+第三批（10 行，获批写入）：
+def _chunk(text: str) -> list[str]:   分块函数：全文 → 分块列表
+    """按空行分段，短段合并、长段按 CHUNK_SIZE 切分。"""   docstring，分块策略说明
+    paragraphs = [p.strip() for p in text.split("\n\n") if p.strip()]   按空行切段并去除首尾空白，丢弃空段（清洗）
+    chunks = []   分块结果列表
+    buffer = ""   当前累积块（短段合并用）
+    for para in paragraphs:   逐段处理
+        if len(buffer) + len(para) + 2 <= CHUNK_SIZE:   累积块+新段（+2 是换行）不超 500 则合并
+            buffer = f"{buffer}\n\n{para}" if buffer else para   非空累积则拼接，空则直接作为新累积
+        else:   超限分支
+            if buffer:   非空才存
+                chunks.append(buffer)   先保存已有累积块
+第四批（7 行，获批写入）：
+            while len(para) > CHUNK_SIZE:   超长段（如无空行的长文）循环切分
+                chunks.append(para[:CHUNK_SIZE])   切下前 500 字符作为一块
+                para = para[CHUNK_SIZE:]   剩余部分继续判断
+            buffer = para   剩余不足 500 的尾巴作为新累积块
+    if buffer:   循环结束后检查最后的累积块
+        chunks.append(buffer)   保存最后一块
+    return chunks   返回分块结果，_chunk 完成，chunker.py 完成（45 行）
+第二十八个文件：`app/rag/embedder.py`（智谱 embedding-3 调用）
+第一批（4 行，获批写入）：
+"""Embedding：智谱 embedding-3，OpenAI SDK 兼容调用。"""   模块 docstring
+from openai import OpenAI   OpenAI SDK（项目已有依赖，零新增——设计已批选型）
+from app.core.config import settings   配置单例，复用 LLM 的智谱 API Key 和接口地址
+_client = OpenAI(api_key=settings.llm_api_key, base_url=settings.llm_base_url)   模块级客户端单例，embedding 与 LLM 同供应商同配置
+第二批（7 行，获批写入）：
+def embed(texts: list[str]) -> list[list[float]]:   批量向量化函数：文本列表 → 向量列表
+    """批量向量化，返回与 texts 等长的向量列表。"""   docstring
+    result = _client.embeddings.create(   调用 embedding 接口
+        model="embedding-3",   智谱 embedding-3 模型（设计已批选型）
+        input=texts,   批量输入，一次请求处理全部分块
+    )   关闭调用
+    return [item.embedding for item in result.data]   按输入顺序提取各文本向量，embedder.py 完成（14 行）
+第二十九个文件：`app/rag/store.py`（分块存取 + 余弦检索）
+第一批（6 行，获批写入）：
+"""向量存取：manual_chunks 表 CRUD + 余弦相似度检索。"""   模块 docstring
+import json   向量 JSON 序列化/反序列化（embedding_json 字段）
+import math   余弦相似度计算开方用
+from sqlalchemy import delete, select   delete 全量导入前清空旧数据，select 检索时全表读取向量
+from app.db.database import SessionLocal   会话工厂，数据库操作工作单元
+from app.db.models import ManualChunk   第 6 张表模型（V5 刚写入）
+第二批（10 行，获批写入）：
+def save_chunks(rows: list[dict]) -> int:   全量保存函数：分块行列表 → 存入数
+    """全量存入手册分块（先清空旧数据），返回存入数。"""   docstring
+    with SessionLocal() as session:   开数据库会话
+        session.execute(delete(ManualChunk))   清空旧分块——全量导入策略，重复导入不产生重复数据
+        for row in rows:   逐行存入
+            session.add(ManualChunk(   构造分块记录
+                source=row["source"],   来源手册文件名
+                title=row["title"],   手册标题
+                content=row["content"],   分块文本
+                embedding_json=json.dumps(row["embedding"]),   向量列表序列化为 JSON 文本存库
+第三批（10 行，获批写入）：
+            ))   关闭 ManualChunk 构造和 add 调用
+        session.commit()   一次提交——清空+全部插入为原子操作
+    return len(rows)   返回存入数，save_chunks 完成
+def search(query_vec: list[float], top_k: int = 3) -> list[dict]:   检索函数：查询向量 → top-k 分块（默认 3）
+    """余弦相似度检索 top-k 分块。"""   docstring
+    with SessionLocal() as session:   开会话
+        chunks = session.scalars(select(ManualChunk)).all()   全表读出——手册量小暴力检索（设计已批选型）
+    scored = []   (相似度, 分块) 收集列表
+    for c in chunks:   逐块计算相似度
+        vec = json.loads(c.embedding_json)   向量 JSON 反序列化为 float 列表
+第四批（11 行，获批写入）：
+        scored.append((_cosine(query_vec, vec), c))   计算相似度，与分块组成元组收集
+    scored.sort(key=lambda x: x[0], reverse=True)   按相似度降序排序
+    return [   构建返回列表开始
+        {"source": c.source, "title": c.title, "content": c.content, "score": s}   每个命中项：来源/标题/内容/相似度（引用可追溯）
+        for s, c in scored[:top_k]   取前 top-k 个
+    ]   关闭列表推导，search 完成
+def _cosine(a: list[float], b: list[float]) -> float:   余弦相似度函数
+    """余弦相似度。"""   docstring
+    dot = sum(x * y for x, y in zip(a, b))   点积：对应位相乘求和
+    norm = math.sqrt(sum(x * x for x in a)) * math.sqrt(sum(y * y for y in b))   两向量模长乘积
+    return dot / norm if norm else 0.0   相似度；零向量防除零返回 0.0，store.py 完成（44 行）
+第三十个文件：`app/rag/pipeline.py`（导入 + 检索管道）
+第一批（6 行，获批写入）：
+"""RAG 管道：手册导入 + 任务检索接口。"""   模块 docstring
+import logging   标准库日志
+from app.rag.chunker import load_manuals   读手册并分块
+from app.rag.embedder import embed   智谱向量化
+from app.rag.store import save_chunks, search   分块存库 + 余弦检索
+logger = logging.getLogger(__name__)   模块日志器
+第二批（10 行，获批写入）：
+def import_manuals() -> int:   导入函数：返回分块数
+    """导入全部手册：读取→分块→向量化→存库，返回分块数。"""   docstring，四步流程
+    manuals = load_manuals()   读取全部手册并分块
+    rows = []   存库行收集列表
+    for manual in manuals:   逐本手册处理
+        vectors = embed(manual["chunks"])   该手册全部分块一次 API 调用向量化
+        for chunk, vector in zip(manual["chunks"], vectors):   分块文本与向量按顺序配对
+            rows.append({   组装存库行字典
+                "source": manual["source"],   来源文件名
+                "title": manual["title"],   手册标题
+                "content": chunk,   分块文本
+第三批（9 行，获批写入）：
+                "embedding": vector,   分块向量
+            })   关闭字典和 append
+    count = save_chunks(rows)   全量存库（内部先清空旧数据）
+    logger.info("手册导入完成：%d 本，%d 个分块", len(manuals), count)   导入结果日志（本数+分块数）
+    return count   返回分块数，import_manuals 完成
+def retrieve(query: str, top_k: int = 3) -> list[dict]:   检索接口：任务文本 → 相关手册分块
+    """任务文本检索相关手册分块。"""   docstring
+    query_vec = embed([query])[0]   任务文本向量化（单条，取第一个结果）
+    return search(query_vec, top_k)   余弦检索 top-k，retrieve 完成，pipeline.py 完成（31 行）
+第三十一个文件：`app/memory/extractor.py`（LLM 经验提取）+ 空 __init__.py（app/memory/ 包）
+第一批（8 行，获批写入）：
+"""Memory Extractor：任务完成后从报告提取可复用经验。"""   模块 docstring
+import json   解析 LLM 输出的 JSON
+from app.llm.provider import chat   复用 LLM 调用（含模型配置）
+EXTRACT_PROMPT = """你是经验提取器。从调查报告中提取可复用的结论性经验。   提取提示词开始，定义角色
+规则：   提示词规则段开始
+1. 只提取已确认的事实性结论（有证据支撑的根因、有效的解决方法）   准入规则——落实方案"仅写入已确认事实"
+2. 每条经验必须独立可理解（不依赖原任务上下文）   保证召回时脱离原任务上下文仍可用
+3. 没有可提取的经验时返回空数组   允许无经验（不硬造）
+第二批（10 行，获批写入）：
+输出 JSON 数组，每项 {"content": "经验内容", "confidence": 0.0到1.0}，只输出 JSON。"""   提示词输出格式约定，关闭三引号
+def extract_memories(request: str, report: str) -> list[dict]:   提取函数：任务+报告 → 经验列表
+    """从任务报告提取经验列表 [{content, confidence}]。"""   docstring
+    response = chat([   调 LLM 开始
+        {"role": "system", "content": EXTRACT_PROMPT},   系统消息：提取提示词
+        {"role": "user", "content": f"任务：{request}\n\n报告：\n{report}"},   用户消息：任务原文+报告全文
+    ])   关闭调用
+    text = response.choices[0].message.content   取输出文本
+    try:   解析容错开始（LLM 输出可能非合法 JSON）
+        data = json.loads(text)   解析 JSON
+第三批（8 行，获批写入）：
+        if isinstance(data, list):   确认解析结果是数组
+            return [   构建返回列表开始
+                {"content": str(item["content"]), "confidence": float(item.get("confidence", 0.5))}   每条经验：内容转字符串，置信度转浮点（缺省 0.5）
+                for item in data if isinstance(item, dict) and "content" in item   只取合法项（是字典且含 content 键）
+            ]   关闭列表推导
+    except (json.JSONDecodeError, KeyError, ValueError):   捕获解析失败/键缺失/值转换错误
+        pass   静默容错
+    return []   解析失败返回空列表——不阻断任务主流程，extractor.py 完成（30 行）
+【改名】app/rag/store.py 两处：_cosine → cosine（私有改公开，供 memory 复用）——def 行 + search 内调用行
+第三十二个文件：`app/memory/store.py`（memories 表写入 + 召回）
+第一批（8 行，获批写入）：
+"""Memory 存取：memories 表写入 + 相似度召回（TTL 过期排除）。"""   模块 docstring
+import json   向量 JSON 序列化/反序列化
+from datetime import timedelta   TTL 天数偏移计算
+from sqlalchemy import select   召回查询
+from app.db.database import SessionLocal   会话工厂
+from app.db.models import Memory, utc_now   第 7 张表模型 + UTC 时间函数（models.py 已有）
+from app.rag.store import cosine   复用 RAG 余弦函数（本次改名公开）
+MEMORY_TTL_DAYS = 30   经验有效期 30 天，过期不召回
+第二批（11 行，获批写入）：
+def save_memory(task_id: str, content: str, confidence: float, embedding: list[float]) -> None:   写入函数：来源任务/内容/置信度/向量
+    """存入一条经验，TTL 从现在起算。"""   docstring
+    with SessionLocal() as session:   开会话
+        session.add(Memory(   构造经验记录
+            task_id=task_id,   来源任务 ID（追溯）
+            content=content,   经验内容
+            confidence=confidence,   置信度
+            embedding_json=json.dumps(embedding),   向量序列化存库
+            expires_at=utc_now() + timedelta(days=MEMORY_TTL_DAYS),   过期时间 = 现在 + 30 天（TTL）
+        ))   关闭构造和 add
+        session.commit()   提交，save_memory 完成
+第三批（12 行，获批写入）：
+def recall(query_vec: list[float], top_k: int = 3) -> list[dict]:   召回函数：查询向量 → top-k 经验
+    """召回未过期的相似经验 top-k（相似度 > 0.3）。"""   docstring
+    with SessionLocal() as session:   开会话
+        memories = session.scalars(   查询开始
+            select(Memory).where(Memory.expires_at > utc_now())   只查未过期——TTL 排除落实
+        ).all()   取全部候选
+    scored = [(cosine(query_vec, json.loads(m.embedding_json)), m) for m in memories]   逐条计算余弦相似度（复用 RAG 公开函数）
+    scored.sort(key=lambda x: x[0], reverse=True)   按相似度降序
+    return [   构建返回列表
+        {"content": m.content, "confidence": m.confidence, "score": s}   每条：内容/置信度/相似度
+        for s, m in scored[:top_k] if s > 0.3   前 top-k 且相似度 > 0.3——低相关不注入
+    ]   关闭，recall 完成，store.py 完成（37 行）
+第三十三个文件：`docs/manual/windows_lag.md`（Windows 卡顿排查手册，验收素材）
+# Windows 卡顿排查手册   手册标题（_extract_title 提取）
+## 内存不足型卡顿   第一类：症状/排查/处理三段
+内存不足型：85% 阈值→页面文件机制→Electron 多进程要点→关闭/重启/避免全家桶
+## CPU 高负载型卡顿   第二类
+CPU 型：风扇/延迟症状→MsMpEng/索引/编译元凶→错峰/结束/计划任务
+## 磁盘空间不足   第三类
+磁盘型：10% 阈值→清理 temp/卸载/移盘
+第三十四个文件：`docs/manual/docker_issues.md`（Docker 常见问题手册，验收素材）
+# Docker 常见问题排查手册   手册标题
+## 容器无法启动   退出码 137/139/125 诊断→内存限制/架构匹配
+## Docker Desktop 不启动   com.docker.backend 进程→2375/2376 端口→wsl --shutdown/虚拟化检查
+## 磁盘占满   docker system df→prune/日志限制
+两篇均为"症状→排查→处理"结构，标题即检索锚点
+nodes.py 集成 RAG + Memory 第一批（3 import + 7 新增，获批写入）：
+from app.memory.store import recall   导入经验召回
+from app.rag.embedder import embed   导入向量化
+from app.rag.store import search   导入手册检索
+    rag_hint = mem_hint = ""   两个提示词后缀初始化（未命中/失败保持空串）
+    try:   检索容错开始——RAG/Memory 失败不阻断任务
+        query_vec = embed([state["request"]])[0]   任务文本向量化（一次调用，RAG 和 Memory 共用）
+        chunks = search(query_vec)   RAG 余弦检索 top-3 手册分块
+        if chunks:   有命中才注入
+            refs = "\n".join(f"- [{c['title']}] {c['content']}" for c in chunks)   拼接引用文本（标题+内容，来源可追溯）
+            rag_hint = f"\n参考手册（按相关度排序）：\n{refs}"   手册注入段
+第二批（7 新增 + 1 修改，获批写入）：
+        memories = recall(query_vec)   Memory 召回（内部已排除过期经验）
+        if memories:   有经验才注入
+            mems = "\n".join(f"- {m['content']}（置信度 {m['confidence']}）" for m in memories)   拼接经验文本（带置信度展示）
+            mem_hint = f"\n历史经验：\n{mems}"   经验注入段
+        bus.publish(state["task_id"], {"type": "knowledge_loaded", "chunks": len(chunks), "memories": len(memories)})   知识加载事件——手册/经验命中数前端可见
+    except Exception:   捕获检索异常
+        logger.warning("RAG/Memory 检索失败，跳过知识注入")   降级日志——检索失败不阻断任务
+【修改】{"role": "system", "content": PLAN_PROMPT + skill_hint + rag_hint + mem_hint},   三段知识（Skill 领域经验 + RAG 手册 + Memory 历史经验）全部拼进规划提示词（原为 PLAN_PROMPT + skill_hint）
+loop.py 集成 Memory 写入第一批（3 import + 1 新增，获批写入）：
+from app.memory.extractor import extract_memories   导入经验提取（LLM）
+from app.memory.store import save_memory   导入经验存库
+from app.rag.embedder import embed   导入向量化（经验内容需 embedding 供召回）
+        _save_memories(task_id, request, report)   任务成功后提取经验——失败路径不提取（报告不完整）
+第二批（11 行，获批写入）：
+def _save_memories(task_id: str, request: str, report: str) -> None:   经验保存函数：任务完成后调用
+    """任务完成后提取并保存可复用经验（失败不阻断）。"""   docstring
+    try:   容错开始——提取失败不影响已完成的任务
+        memories = extract_memories(request, report)   LLM 从报告提取经验列表
+        for mem in memories:   逐条处理
+            vector = embed([mem["content"]])[0]   经验内容向量化（召回检索用）
+            save_memory(task_id, mem["content"], mem["confidence"], vector)   存库（内部自动算 TTL 30 天）
+        if memories:   有经验才记日志
+            logger.info("Memory 写入 %d 条经验", len(memories))   写入数量日志
+    except Exception:   捕获提取/存库异常
+        logger.warning("Memory 提取失败，跳过经验保存")   降级日志——经验保存失败不阻断任务完成
+main.py 集成 RAG 导入（1 import + 1 新增，获批写入）：
+from app.rag.pipeline import import_manuals   导入手册导入管道
+    import_manuals()   启动时导入手册：读取→分块→embedding→存库；放 create_all 之后（先建表再导数据）；每次启动全量重导（store 内部先清空，手册更新后重启即生效）；Base.metadata.create_all 已覆盖新表 manual_chunks/memories，无需额外建表——V5 全部代码完成
+【验证】ast.parse 语法校验通过（models/rag 四件/memory 两件/nodes/loop/main 共 10 文件）
+【V5 验收演示】（获批执行）
+【操作】后台启动服务 + 探活
+【事故】服务启动失败：import_manuals 调 embedding API 报 404——内网 LLM 代理（10.187.3.180/llmsec/hanyun）只支持 /v1/chat/completions，不支持 /v1/embeddings；.env 只有 LLM 配置，embedding 复用了代理地址
+【决定】用户选择本地 sentence-transformers 方案（三项获批）：①uv add sentence-transformers ②模型 paraphrase-multilingual-MiniLM-L12-v2（官方多语言含中文，约 470MB）③embedder.py 重写为本地版
+embedder.py 重写（10 行，获批写入，替换智谱 API 版）：
+"""Embedding：本地 sentence-transformers，离线向量化。"""   模块 docstring（改为本地版）
+from sentence_transformers import SentenceTransformer   导入本地向量化库
+_model = SentenceTransformer("paraphrase-multilingual-MiniLM-L12-v2")   模块级模型单例，首次导入自动下载缓存
+def embed(texts: list[str]) -> list[list[float]]:   接口签名不变——调用方（pipeline/nodes/loop）零改动
+    """批量向量化，返回与 texts 等长的向量列表。"""   docstring
+    vectors = _model.encode(texts, normalize_embeddings=True)   批量编码，归一化向量（余弦=点积，检索更快）
+    return [v.tolist() for v in vectors]   numpy 数组转 Python 列表（JSON 可序列化）
+【操作】uv add sentence-transformers 安装完成（torch 4.70.2/transformers 5.27.1 等，沙箱内首次尝试因 F:\Caches\uv 缓存目录被拒，沙箱外重试成功）
+【验证】本地 embed 函数实测通过：向量维度 384，模型 paraphrase-multilingual-MiniLM-L12-v2 已下载缓存（199 文件）——离线向量化可用
+【操作】重启服务继续 V5 验收演示
+【验证】服务启动成功（探活 200），新表 manual_chunks/memories 自动创建，2 篇手册本地 embedding 导入完成
+【操作】提交任务1"电脑很卡顿，帮我排查"（ID d68c3699），轮询至 completed：报告定位内存 97% 为主因，检测到 MemCompression 活跃
+【验证】任务1 SSE 事件：skill_loaded windows_performance；knowledge_loaded {"chunks": 2, "memories": 0}——RAG 检索命中 2 个手册分块（首次任务无历史经验，正确）；计划体现手册知识（浏览器多进程合计/MemCompression/杀毒扫描/C盘10%阈值/页面文件）
+【事故】任务1完成后 Memory 表 0 条——extract_memories 静默返回空。两步诊断（获批执行）：①手动调 extract_memories 返回 []；②相同 prompt 手动调 chat 输出合法 JSON 数组（6 条高质量经验）——结论：LLM 输出格式不稳定，有时 markdown 代码块包裹导致 json.loads 失败静默返回空
+【修复】extractor.py 新增 4 行（获批写入）：
+    start = text.find("[")   找 JSON 数组起始位置
+    end = text.rfind("]")   找最后一个数组结束位置
+    if start != -1 and end > start:   两者都找到且顺序合法
+        text = text[start:end + 1]   截取纯 JSON 数组文本——无论纯 JSON、markdown 包裹、前后带说明文字都能提取
+【验证】修复后重跑 extract_memories：成功提取 5 条经验（置信度 0.75-0.9，含 MemCompression 95% 阈值/AI 编辑器多进程耗内存/CPU 持续高位判断/Defender 常驻范围/磁盘排除法）——JSON 截取修复生效
+【操作】停服务（旧代码），重启加载新 extractor，继续 Memory 写入→召回闭环验收
+【操作】重启服务（新 extractor），提交任务2"电脑最近反应慢，看看什么问题"（ID b98ffb45），轮询至 completed：报告定位内存 95.5% 主因
+【验证】服务日志"Memory 写入 6 条经验"（13:43:15）——任务完成后自动提取写入闭环打通；memories 表确认 6 条（置信度 0.7-0.9：MemCompression 90% 阈值/磁盘排除法/CPU 持续 60% 判断/16GB 承载范围/Trae CN 10 进程 3GB/Defender 正常范围）
+【操作】提交任务3"电脑用着用着就卡，怎么回事"（ID 464f80ec），轮询至 completed
+【验证】任务3 SSE 事件：knowledge_loaded {"chunks": 2, "memories": 3}——Memory 召回 3 条历史经验（V5 核心验收点达成）；计划体现手册+经验双重知识（MemCompression 压缩换页/浏览器多进程 IDE Electron/杀毒扫描/C盘空间）
+【验证】任务3 完成后服务日志"Memory 写入 7 条经验"——经验持续积累
+【操作】停服务
+V5 验收标准全部达成：①能检索故障手册（三任务均 chunks:2 命中，计划体现手册知识）②召回已确认的历史经验（任务2 写入 6 条→任务3 召回 3 条，写入→召回闭环打通）——RAG + Memory 验收通过，V5 完成
 

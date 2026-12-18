@@ -12,6 +12,9 @@ from app.core.events import bus
 from app.db.database import SessionLocal
 from app.db.models import Approval, Evidence, ToolCall
 from app.llm.provider import chat
+from app.memory.store import recall
+from app.rag.embedder import embed
+from app.rag.store import search
 from app.skills import match_skill
 from app.tools.registry import registry
 
@@ -27,9 +30,23 @@ def plan_node(state: GraphState) -> dict:
     if skill:
         logger.info("命中场景 Skill：%s", skill.name)
         bus.publish(state["task_id"], {"type": "skill_loaded", "skill": skill.name})
+    rag_hint = mem_hint = ""
+    try:
+        query_vec = embed([state["request"]])[0]
+        chunks = search(query_vec)
+        if chunks:
+            refs = "\n".join(f"- [{c['title']}] {c['content']}" for c in chunks)
+            rag_hint = f"\n参考手册（按相关度排序）：\n{refs}"
+        memories = recall(query_vec)
+        if memories:
+            mems = "\n".join(f"- {m['content']}（置信度 {m['confidence']}）" for m in memories)
+            mem_hint = f"\n历史经验：\n{mems}"
+        bus.publish(state["task_id"], {"type": "knowledge_loaded", "chunks": len(chunks), "memories": len(memories)})
+    except Exception:
+        logger.warning("RAG/Memory 检索失败，跳过知识注入")
     response = chat(
         [
-            {"role": "system", "content": PLAN_PROMPT + skill_hint},
+            {"role": "system", "content": PLAN_PROMPT + skill_hint + rag_hint + mem_hint},
             {"role": "user", "content": state["request"]},
         ]
     )

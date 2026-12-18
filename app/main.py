@@ -8,6 +8,7 @@ from app.core.logging import setup_logging
 from app.db.database import engine
 from app.db.models import Base
 from app.mcp.client import discover_and_register
+from app.rag.pipeline import import_manuals
 
 
 setup_logging()
@@ -16,6 +17,7 @@ setup_logging()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     Base.metadata.create_all(engine)
+    import_manuals()
     await discover_and_register()
     yield
 
