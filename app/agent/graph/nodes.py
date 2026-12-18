@@ -1,11 +1,15 @@
+import hashlib
 import json
 import logging
 import time
 
+from sqlalchemy import select
+
 from app.agent.graph.state import GraphState
 from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT
+from app.core.config import settings
 from app.db.database import SessionLocal
-from app.db.models import Evidence, ToolCall
+from app.db.models import Approval, Evidence, ToolCall
 from app.llm.provider import chat
 from app.tools.registry import registry
 
@@ -43,18 +47,25 @@ def execute_node(state: GraphState) -> dict:
     evidence = list(state["evidence"])
     total_tokens = state["total_tokens"]
     for _ in range(MAX_CALLS_PER_STEP):
+        if total_tokens >= settings.token_budget:
+            break
         response = chat(messages, tools)
         total_tokens += response.usage.total_tokens
         message = response.choices[0].message
         if not message.tool_calls:
             break
         messages.append(message.model_dump())
+        new_evidence = 0
         for tool_call in message.tool_calls:
-            result = _execute_tool(state["run_id"], tool_call)
-            evidence.append({"step": step, "tool": tool_call.function.name, "result": result})
+            result, is_new = _execute_tool(state["run_id"], tool_call)
+            if is_new:
+                evidence.append({"step": step, "tool": tool_call.function.name, "result": result})
+                new_evidence += 1
             messages.append(
                 {"role": "tool", "tool_call_id": tool_call.id, "content": result}
             )
+        if new_evidence == 0:
+            break
     return {
         "step_index": state["step_index"] + 1,
         "evidence": evidence,
@@ -82,13 +93,56 @@ def report_node(state: GraphState) -> dict:
     }
 
 
-def _execute_tool(run_id: str, tool_call) -> str:
-    """执行工具并落库 ToolCall/Evidence（白名单/计时/异常保护）。"""
+def _execute_tool(run_id: str, tool_call) -> tuple[str, bool]:
+    """执行工具并落库，返回 (结果JSON, 是否新执行)。"""
     name = tool_call.function.name
     args = json.loads(tool_call.function.arguments)
     tool = registry.get(name)
     if tool is None:
-        return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False)
+        return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False), False
+    error = registry.validate_args(name, args)
+    if error:
+        return json.dumps({"error": f"参数校验失败: {error}"}, ensure_ascii=False), False
+    if tool.risk_level == "high":
+        with SessionLocal() as session:
+            approved = session.execute(
+                select(Approval).where(
+                    Approval.run_id == run_id,
+                    Approval.tool_name == name,
+                    Approval.status == "approved",
+                )
+            ).scalar_one_or_none()
+            if approved is None:
+                pending = session.execute(
+                    select(Approval).where(
+                        Approval.run_id == run_id,
+                        Approval.tool_name == name,
+                        Approval.status == "pending",
+                    )
+                ).scalar_one_or_none()
+                if pending is None:
+                    session.add(
+                        Approval(
+                            run_id=run_id,
+                            tool_name=name,
+                            args_json=tool_call.function.arguments,
+                            reason=f"任务需要调用高风险工具 {name}",
+                        )
+                    )
+                    session.commit()
+                return json.dumps({"error": f"工具 {name} 为高风险操作，已创建审批单，等待人工审批"}, ensure_ascii=False), False
+    fingerprint = hashlib.sha256(f"{name}:{tool_call.function.arguments}".encode()).hexdigest()
+    with SessionLocal() as session:
+        cached = session.execute(
+            select(ToolCall).where(
+                ToolCall.run_id == run_id,
+                ToolCall.fingerprint == fingerprint,
+                ToolCall.status == "ok",
+            )
+        ).scalar_one_or_none()
+        if cached:
+            logger.info("工具 %s 指纹重复，返回缓存结果", name)
+            return cached.result, False
     start = time.perf_counter()
     try:
         data = tool.handler(**args)
@@ -107,13 +161,14 @@ def _execute_tool(run_id: str, tool_call) -> str:
                 status=status,
                 result=result_json,
                 duration_ms=duration_ms,
+                fingerprint=fingerprint,
             )
         )
         if status == "ok":
             session.add(Evidence(run_id=run_id, source=name, content=result_json))
         session.commit()
     logger.info("工具 %s 执行 %s，耗时 %dms", name, status, duration_ms)
-    return result_json
+    return result_json, True
 
 
 def _parse_plan(text: str) -> list[str]:

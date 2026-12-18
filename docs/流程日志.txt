@@ -691,3 +691,177 @@ def _finish(task_id: str, run_id: str, total_tokens: int, report: str) -> None: 
 【修正】.gitignore 的 checkpoints.db 改为通配 checkpoints.db*；git rm --cached 移除两个 WAL 文件；amend 修正为 f948104（10 文件，未推送安全），工作区干净
 【Git 提交】316ad65 V2 验收记录（日志 2 行）
 【推送】经 7888 代理推送成功（691eb8f..316ad65），V2 全部工作已上远端，本次会话收尾
+【V3 开始】方向获批：Runtime + Harness（Run 状态机/Token Budget/指纹去重/无进展检测/参数验证/风险分级/审批框架），不引入新目录层，暂停恢复与 dry-run 留 V4+
+models.py 扩展（V3 第一批，10 行）：
+    fingerprint: Mapped[str] = mapped_column(String(64), default="")   ToolCall 新增列：tool+args 的 sha256 指纹，用于副作用去重和审计
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   ToolCall 原有列（锚点定位，不变）
+class Approval(Base):   审批表：high 风险工具执行前需创建审批单
+    __tablename__ = "approvals"   表名
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)   自增主键
+    run_id: Mapped[str] = mapped_column(String(36), index=True)   关联 AgentRun（哪个运行申请的）
+    tool_name: Mapped[str] = mapped_column(String(100))   申请调用的工具名
+    args_json: Mapped[str] = mapped_column(Text)   申请的参数（审批时要看到具体参数）
+    reason: Mapped[str] = mapped_column(Text)   申请理由（模型说明为什么要调这个工具）
+【注】已有 aegisflow.db 的 tool_calls 无 fingerprint 列，create_all 不加列——开发阶段删库重建（测试数据可弃）
+    status: Mapped[str] = mapped_column(String(20), default="pending")   审批状态：pending 待审 / approved 批准 / rejected 拒绝
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)   审批决定时间（待审时为空）
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)   申请创建时间，models.py 扩展完成（72 行，5 表）
+【验证】ast.parse 语法校验通过，models.py 5 表结构完整
+config.py 扩展（V3）：
+    token_budget: int = 50000   单次 Run 的 token 总预算，execute_node 每轮检查，超限优雅终止进 report，可用 .env 覆盖
+registry.py 扩展（V3 第一批，3 行）：
+from pydantic import ValidationError   导入校验异常（validate_args 捕获它转成错误信息）
+    risk_level: str = "low"   风险等级字段：low 只读 / medium / high 需审批，默认 low
+    args_model: type | None = None   pydantic 参数模型：执行前校验模型传参，None 表示无参工具
+registry.py 扩展（V3 第二批，12 行）：
+    def validate_args(self, name: str, args: dict[str, Any]) -> str | None:   参数校验方法：None 合法 / 字符串错误信息
+        """校验工具参数，合法返回 None，否则返回错误信息。"""   docstring
+        tool = self.get(name)   按名取工具
+        if tool is None:   白名单第一道：未注册工具
+            return f"未知工具: {name}"   越权调用被拒绝
+        if tool.args_model is None:   无参数模型的工具跳过校验
+            return None   直接放行
+        try:   校验保护开始
+            tool.args_model(**args)   pydantic 模型实例化参数（类型/范围/枚举全查）
+        except ValidationError as e:   参数不合法
+            return str(e)[:500]   错误信息截断 500 字符（防超长报错撑爆上下文）
+        return None   校验通过，registry.py 扩展完成（53 行）
+readonly.py 扩展（V3 第一批，10 行）：
+from typing import Literal   字面量类型，用于 sort_by 枚举约束
+from pydantic import BaseModel, Field   参数模型基类 + 字段约束
+class NoArgs(BaseModel):   无参工具的参数模型（3 个无参工具共用）
+    """无参工具严格校验：禁止任何多余参数。"""   docstring
+    model_config = {"extra": "forbid"}   关键：模型传任何多余参数直接报错（越权传参被拒绝）
+class ListProcessesArgs(BaseModel):   进程工具参数模型
+    """list_processes 参数校验。"""   docstring
+    model_config = {"extra": "forbid"}   禁止多余参数
+    sort_by: Literal["cpu", "memory"] = "cpu"   排序字段只允许 cpu/memory（枚举外的值被拒）
+    limit: int = Field(10, ge=1, le=50)   数量 1~50（防模型传 limit=99999 拖垮系统）
+readonly.py 扩展（V3 第二批，5 行）：
+class GetDiskUsageArgs(BaseModel):   磁盘工具参数模型
+    """get_disk_usage 参数校验。"""   docstring
+    model_config = {"extra": "forbid"}   禁止多余参数
+    path: str = Field("C:\\", min_length=1, max_length=260)   路径非空、最长 260（Windows MAX_PATH），防超长路径搞事
+readonly.py 扩展（V3 第三批，5 行，注册处挂参数模型）：
+    args_model=NoArgs,   get_system_metrics 挂无参严格校验
+    args_model=ListProcessesArgs,   list_processes 挂枚举+范围校验
+    args_model=GetDiskUsageArgs,   get_disk_usage 挂路径校验
+    args_model=NoArgs,   list_listening_ports 挂无参严格校验
+    args_model=NoArgs,   inspect_python_env 挂无参严格校验，readonly.py 扩展完成（132 行）
+【验证】ast.parse 通过 + 参数验证四场景实测：合法参数放行（None）/ limit=999 超范围拒 / 多余参数 evil=1 拒 / 未知工具 rm_rf 拒——"越权调用被拒绝"验收达成
+nodes.py 改造（V3，设计获批：_execute_tool 三道闸门+去重，execute_node 加 Budget+无进展检测）：
+第一批 import 区（4 行）：
+import hashlib   sha256 计算工具+参数指纹（副作用去重键）
+from sqlalchemy import select   ORM 查询（查 Approval 审批记录、查 ToolCall 缓存）
+from app.core.config import settings   取 token_budget 配置
+from app.db.models import Approval, Evidence, ToolCall   原行加 Approval（审批检查用）
+第二批 _execute_tool 前半（10 行）：
+def _execute_tool(run_id: str, tool_call) -> tuple[str, bool]:   签名改为返回元组（结果+是否新执行）
+    """执行工具并落库，返回 (结果JSON, 是否新执行)。"""   docstring 更新
+    name/args/tool 三行   原有逻辑：取工具名/解析参数/白名单查找
+        return ..., False   未知工具拒绝，False 表示无新证据
+    error = registry.validate_args(name, args)   第二道闸门：参数校验
+    if error: / return ..., False   校验失败拒绝执行
+    if tool.risk_level == "high":   第三道闸门：高风险工具审批检查
+        with SessionLocal() as session:   开短会话查审批表
+            approved = session.execute(select(Approval).where(...))   查同 run+同工具+已批准的审批单
+            .scalar_one_or_none()   取单条或 None
+第三批 _execute_tool 后半（10 行）：
+        if approved is None:   无已批准的审批单
+            return ..., False   高风险未审批，拒绝执行（"处置前审批"验收点）
+    fingerprint = hashlib.sha256(f"{name}:{tool_call.function.arguments}".encode()).hexdigest()   计算工具名:参数的 sha256 指纹
+    with SessionLocal() as session:   开短会话查缓存
+        cached = session.execute(select(ToolCall).where(...))   查同 run+同指纹+执行成功的记录
+        .scalar_one_or_none()   取单条或 None
+        if cached:   指纹命中（同参数已执行过）
+            logger.info(...)   记去重日志
+            return cached.result, False   副作用去重：返回缓存结果不重复执行，False 表示无新证据
+第四批 _execute_tool 收尾（2 行）：
+                fingerprint=fingerprint,   ToolCall 落库新增指纹列（审计可见+去重查询依据）
+    return result_json, True   正常执行返回结果+True（有新证据），_execute_tool 改造完成（147 行）
+第五批 execute_node 改造（10 行）：
+        if total_tokens >= settings.token_budget:   Token Budget：每轮循环前检查累计 token，超预算优雅退出
+            break   不再调模型，本步骤结束（后续步骤仍路由执行，report 兜底）
+        new_evidence = 0   本轮新证据计数器清零
+            result, is_new = _execute_tool(state["run_id"], tool_call)   tuple 解包（新签名）
+            if is_new:   只有新执行的调用才算证据
+                evidence.append(...) + new_evidence += 1   证据入列+计数
+            messages.append(...)   结果照常回填模型对话（去重缓存也要让模型看到）
+        if new_evidence == 0:   无进展检测：本轮零新证据（全是重复/被拒调用）
+            break   判定空转，提前结束本步骤
+【验证】ast.parse 语法校验通过，nodes.py 改造完成（约 160 行）
+loop.py 状态机改造（V3，设计获批，15 行改动）：
+import logging + logger = logging.getLogger(__name__)   失败日志记录
+    try:   包住 graph.invoke + _finish，执行异常不再裸抛
+    except Exception as e:   捕获一切异常（LLM 断连/工具崩溃等）
+        logger.exception("Run %s 执行失败", run_id)   记完整异常栈
+        _fail(task_id, run_id, str(e))   失败落库（状态机 running→failed）
+        raise   重抛给 API 层（返回 500），数据库留失败现场供审计
+def _fail(task_id: str, run_id: str, error: str) -> None:   失败落库函数
+    run.status = "failed"   Run 标记失败
+    task.status = "failed"   Task 标记失败
+    task.result = f"任务执行失败：{error}"   错误信息写入
+    task.finished_at = utc_now()   完成时间
+【验证】ast.parse 语法校验通过，loop.py 状态机完成（64 行）
+审批闭环（V3，设计获批：_execute_tool 建单 + schemas + routers + main 挂载）：
+第一批 _execute_tool high 分支补丁前半（10 行）：
+            if approved is None:   无已批准记录，进入建单流程
+                pending = session.execute(select(Approval).where(...))   查同 run+同工具是否已有待审单
+                .scalar_one_or_none()   取单条或 None
+                if pending is None:   没有待审单才建（防重复建单刷屏）
+                    session.add(Approval(run_id=run_id, tool_name=name,   开始创建审批单
+第二批 _execute_tool 建单收尾（5 行）：
+                            args_json=tool_call.function.arguments,   审批单记录模型请求的原始参数（审批人要看到具体执行什么）
+                            reason=f"任务需要调用高风险工具 {name}",   申请理由
+                    session.commit()   审批单落库（审批中心立即可见）
+                return ..., False   返回"等待审批"给模型，False 无新证据
+【事故】两批写入间换行被吞（第一批 old_str 含末尾换行、new_str 不含），return 行与 fingerprint 行拼接致语法错误。修复：拆开两行。教训：Edit 的 old/new 换行必须严格对齐
+【验证】ast.parse 语法校验通过，_execute_tool 审批闭环完成（约 175 行）
+第二十个文件：`app/api/schemas/approval.py`（审批响应/决定模型，10 行）
+from datetime import datetime   时间字段类型
+from pydantic import BaseModel   响应模型基类
+class ApprovalResponse(BaseModel):   审批单响应模型（对应 Approval 表）
+    id/run_id/tool_name/args_json/reason/status   6 个业务字段（与表列一一对应）
+    decided_at: datetime | None   决定时间可空（待审时为 None）
+    created_at: datetime   创建时间
+    model_config = {"from_attributes": True}   允许从 ORM 对象直接构造（FastAPI 响应序列化）
+class ApprovalDecision(BaseModel): + action: str   审批决定请求体（approve/reject，路由层校验取值）
+第二十一个文件：`app/api/routers/approvals.py`（审批 API）
+第四批 导入+列表接口（10 行）：
+from fastapi import APIRouter, HTTPException   路由器和 404/400 异常
+from sqlalchemy import select   ORM 查询
+from app.api.schemas.approval import ApprovalDecision, ApprovalResponse   导入两个模型
+from app.db.database import SessionLocal / from app.db.models import Approval, utc_now   会话工厂+审批表+时间函数
+router = APIRouter(prefix="/api/v1/approvals", tags=["approvals"])   审批路由（前缀与 tasks 一致风格）
+@router.get("", response_model=list[ApprovalResponse])   列表端点
+def list_approvals(status: str | None = None):   可选状态过滤参数（?status=pending）
+    stmt = select(Approval).order_by(Approval.id.desc())   按 id 倒序（最新在前）
+    if status: stmt = stmt.where(...)   过滤
+    return list(session.scalars(stmt))   返回列表
+第五批 详情+决定接口（10 行）：
+@router.get("/{approval_id}", response_model=ApprovalResponse)   详情端点（路径参数）
+def get_approval(approval_id: int):   按 id 查审批单
+    approval = session.get(Approval, approval_id)   主键查询
+    raise HTTPException(status_code=404, detail="审批单不存在")   404 处理
+    return approval   返回（from_attributes 直接序列化）
+@router.post("/{approval_id}/decision", response_model=ApprovalResponse)   决定端点（POST）
+def decide_approval(approval_id: int, decision: ApprovalDecision):   路径参数+请求体
+第六批 decide_approval 函数体（12 行）：
+    if decision.action not in ("approve", "reject"):   action 取值校验
+        raise HTTPException(status_code=400, ...)   非法动作返回 400
+        approval = session.get(Approval, approval_id)   取审批单
+        if approval is None: + 404   单不存在
+        if approval.status != "pending": + 400   防重复审批：已处理的单不能再改
+        approval.status = "approved" if ... else "rejected"   写入决定
+        approval.decided_at = utc_now()   决定时间
+        session.commit() + session.refresh(approval)   提交并刷新（返回最新数据）
+        return approval   返回更新后的审批单，approvals.py 完成（47 行）
+【验证】ast.parse 语法校验通过
+main.py 挂载（2 行）：
+from app.api.routers import approvals, tasks   原行加 approvals 导入
+app.include_router(approvals.router)   挂载审批路由，/api/v1/approvals 生效，V3 代码全部完成
+【验证阶段】停旧服务（端口已空）→ 删 4 个库文件（aegisflow/checkpoints + WAL，进回收站）→ uv run pytest：6 passed
+【验证】服务启动建新库：5 表（含 approvals）+ tool_calls 含 fingerprint 列
+【端到端】POST 任务"Check CPU and memory usage"（英文避免编码问题）→ completed，报告含真实数据（CPU 4.2%、内存 84.1%、PyCharm/Trae CN 进程排行）
+【验证】V3 特性落库：tool_calls 3 条全有 sha256 指纹（list_processes 两次不同参数不同指纹）；Run 状态 completed + token 10324；GET /api/v1/approvals 返回 []、?status=pending 过滤正常
+【验收】V3 四项标准全过：越权调用被拒绝（白名单+参数校验四场景实测）✓、处置前审批（high 工具建单→API 决定→放行闭环，V3 工具全 low 机制就绪）✓、副作用去重（指纹缓存）✓、Token Budget+无进展检测+Run 状态机 ✓

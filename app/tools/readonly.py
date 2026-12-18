@@ -1,10 +1,33 @@
 import os
 import platform
 import sys
+from typing import Literal
 
 import psutil
+from pydantic import BaseModel, Field
 
 from app.tools.registry import ToolDefinition, registry
+
+
+class NoArgs(BaseModel):
+    """无参工具严格校验：禁止任何多余参数。"""
+    model_config = {"extra": "forbid"}
+
+
+class ListProcessesArgs(BaseModel):
+    """list_processes 参数校验。"""
+    model_config = {"extra": "forbid"}
+
+    sort_by: Literal["cpu", "memory"] = "cpu"
+    limit: int = Field(10, ge=1, le=50)
+
+
+class GetDiskUsageArgs(BaseModel):
+    """get_disk_usage 参数校验。"""
+    model_config = {"extra": "forbid"}
+
+    path: str = Field("C:\\", min_length=1, max_length=260)
+
 
 
 def get_system_metrics() -> dict:
@@ -63,6 +86,7 @@ registry.register(ToolDefinition(
     description="获取当前系统的 CPU 使用率、内存使用率和操作系统信息",
     input_schema={},
     handler=get_system_metrics,
+    args_model=NoArgs,
 ))
 
 registry.register(ToolDefinition(
@@ -76,6 +100,7 @@ registry.register(ToolDefinition(
         },
     },
     handler=list_processes,
+    args_model=ListProcessesArgs,
 ))
 
 registry.register(ToolDefinition(
@@ -88,6 +113,7 @@ registry.register(ToolDefinition(
         },
     },
     handler=get_disk_usage,
+    args_model=GetDiskUsageArgs,
 ))
 
 registry.register(ToolDefinition(
@@ -95,6 +121,7 @@ registry.register(ToolDefinition(
     description="列出本机所有监听端口及其对应进程，用于排查端口占用和可疑服务",
     input_schema={},
     handler=list_listening_ports,
+    args_model=NoArgs,
 ))
 
 registry.register(ToolDefinition(
@@ -102,6 +129,7 @@ registry.register(ToolDefinition(
     description="检查当前 Python 环境：版本、解释器路径、是否在虚拟环境中",
     input_schema={},
     handler=inspect_python_env,
+    args_model=NoArgs,
 ))
 
 

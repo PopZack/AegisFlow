@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://open.bigmodel.cn/api/paas/v4/"
     llm_model: str = "glm-5.3"
     agent_max_steps: int = 12
+    token_budget: int = 50000
     database_url: str = "sqlite:///aegisflow.db"
     log_level: str = "INFO"
 
