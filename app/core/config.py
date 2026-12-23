@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     llm_model: str = "glm-5.3"
     llm_price_per_1k: float = 0.002
     agent_max_steps: int = 12
+    agent_max_calls_per_step: int = 3
+    agent_max_seconds: int = 300
     token_budget: int = 50000
     mcp_allowed_tools: list[str] = [
         "get_system_metrics",

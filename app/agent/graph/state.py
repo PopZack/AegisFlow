@@ -1,4 +1,5 @@
 from typing import Annotated, TypedDict
+
 from langgraph.graph import add_messages
 
 
@@ -14,3 +15,6 @@ class GraphState(TypedDict):
     evidence: list[dict]
     report: str
     total_tokens: int
+    budget_exhausted: bool
+    started_at: float
+    cancelled: bool

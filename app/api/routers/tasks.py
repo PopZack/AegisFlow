@@ -33,6 +33,19 @@ def get_task(task_id: str) -> TaskResponse:
         return TaskResponse(id=task.id, status=task.status, result=task.result)
 
 
+@router.post("/{task_id}/cancel", response_model=TaskResponse)
+def cancel_task(task_id: str):
+    """请求取消：置标志，图每步入口检查后安全收口。"""
+    with SessionLocal() as session:
+        task = session.get(Task, task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail="任务不存在")
+        task.cancel_requested = True
+        session.commit()
+    bus.publish(task_id, {"type": "cancel_requested"})
+    return TaskResponse(id=task.id, status=task.status, result=task.result)
+
+
 @router.get("/{task_id}/events")
 async def task_events(task_id: str, after: int = 0):
     """SSE 事件流：实时推送任务执行过程，断线用 after 续传。"""

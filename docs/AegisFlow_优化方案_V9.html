@@ -1,0 +1,852 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AegisFlow｜V9 优化方案</title>
+<style>
+:root{--bg:#f3f6f8;--paper:#fff;--ink:#17232d;--muted:#647482;--line:#dce4e9;--teal:#087f75;--soft:#e6f4f1;--amber:#9a620d;--warn:#fff4df;--red:#a83232;--danger:#fff0ef;--navy:#132b38}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 "Segoe UI","Microsoft YaHei",sans-serif}
+header{background:linear-gradient(125deg,#112633,#15545a 75%,#087f75);color:white;padding:50px max(22px,calc((100% - 1180px)/2)) 38px}
+.kicker{font:700 11px monospace;letter-spacing:.18em;color:#9be0d5}h1{font-size:clamp(30px,5vw,46px);line-height:1.14;margin:14px 0}header p{max-width:860px;color:#d8e9e9;font-size:16px}.pills{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.pill{border:1px solid #ffffff55;border-radius:30px;padding:4px 10px;font-size:12px;color:#e5f5f3}
+.wrap{max-width:1180px;margin:26px auto 60px;padding:0 20px;display:grid;grid-template-columns:230px minmax(0,1fr);gap:24px}
+nav{position:sticky;top:16px;align-self:start;background:white;border:1px solid var(--line);border-radius:10px;padding:15px;max-height:calc(100vh - 32px);overflow:auto}nav b{display:block;color:var(--muted);font-size:11px;letter-spacing:.12em;margin-bottom:8px}nav a{display:block;padding:5px 8px;border-radius:5px;color:#425461;font-size:13px;text-decoration:none}nav a:hover{background:var(--soft);color:var(--teal)}
+main{min-width:0}.card{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:25px 29px;margin-bottom:16px;box-shadow:0 7px 24px #19384a0b}.hero{border-top:4px solid var(--teal)}
+h2{font-size:24px;line-height:1.3;margin:0 0 15px}h3{font-size:17px;margin:22px 0 8px}h4{font-size:15px;margin:15px 0 5px}p{margin:8px 0 13px}ul,ol{padding-left:23px;margin:8px 0 14px}li{margin:5px 0}.lead{font-size:16px;color:#405360}.muted{color:var(--muted);font-size:13px}
+.note{padding:13px 15px;border-left:4px solid var(--teal);background:var(--soft);border-radius:6px;margin:14px 0}.note.warn{border-color:var(--amber);background:var(--warn)}.note.danger{border-color:var(--red);background:var(--danger)}
+table{border-collapse:collapse;width:100%;font-size:13px;margin:12px 0 17px}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}th{background:#f1f5f7;color:#435360;font-size:12px}
+pre{white-space:pre;overflow:auto;background:#111d26;color:#dce8ed;border-radius:8px;padding:15px;font:12px/1.65 Consolas,monospace}
+code{background:#eef2f4;padding:2px 5px;border-radius:4px;font:.9em Consolas,monospace}
+.tag{display:inline-block;background:var(--soft);color:var(--teal);padding:1px 7px;border-radius:4px;font-size:11px;font-weight:700}.tag.warn{background:var(--warn);color:var(--amber)}.tag.red{background:var(--danger);color:var(--red)}.tag.grey{background:#eef2f4;color:#55636e}
+.issue{border:1px solid var(--line);border-radius:9px;padding:15px 17px;margin:12px 0;background:#fcfdfd}
+.issue h4{margin:0 0 6px;font-size:15px}.issue h4 .id{font:700 11px monospace;color:var(--teal);background:var(--soft);border-radius:4px;padding:2px 6px;margin-right:8px}
+.issue dl{margin:8px 0 0;display:grid;grid-template-columns:74px 1fr;gap:4px 10px;font-size:13.5px}
+.issue dt{color:var(--muted);font-weight:600}.issue dd{margin:0}
+.phase{border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:11px 0}.phase h3{margin:0 0 5px}.phase .goal{font-size:13px;color:var(--teal);font-weight:600}
+.check{list-style:none;padding-left:0}.check li{padding-left:24px;position:relative}.check li:before{content:"□";position:absolute;left:2px;color:var(--teal);font-weight:700}
+footer{max-width:1180px;margin:0 auto 40px;padding:0 20px;color:var(--muted);font-size:12px}
+@media(max-width:850px){.wrap{display:block;margin-top:14px}nav{position:static;max-height:none;margin-bottom:14px}nav b{display:block}.card{padding:20px 17px}header{padding:36px 22px}.issue dl{grid-template-columns:1fr;gap:2px}}
+@media print{body{background:white}.wrap{display:block}.wrap nav{display:none}.card{box-shadow:none;break-inside:avoid}header{padding:25px}.issue{break-inside:avoid}}
+</style></head><body>
+<header><div class="kicker">OPTIMIZATION PLAN · V9</div><h1>AegisFlow V9 优化方案</h1>
+<p>基于对四份设计文档（项目方案 / 架构与模块设计方案 / 17 个核心模块设计大纲 / 前端设计方案）与当前代码实现的逐项比对，给出问题清单、根因、改法、验收标准与实施顺序。目标：让 V1–V8 的成熟度从“可演示”提升到“闭环可用”。</p>
+<div class="pills"><span class="pill">P0 正确性</span><span class="pill">P1 架构与治理</span><span class="pill">P2 性能与成本</span><span class="pill">P3 工程化</span><span class="pill">按十行审批推进</span></div></header>
+<div class="wrap"><nav><b>方案导航</b>
+<a href="#s1">01 文档定位</a><a href="#s2">02 差距总表</a><a href="#s3">03 P0 正确性缺陷</a><a href="#s4">04 P1 架构与治理</a><a href="#s5">05 P2 性能与成本</a><a href="#s6">06 P3 工程化</a><a href="#s7">07 差距补全路线</a><a href="#s8">08 后端契约方案</a><a href="#s9">09 前端接入方案</a><a href="#s10">10 实施路线</a><a href="#s11">11 验收清单</a><a href="#s12">12 边界与不做</a><a href="#s13">13 问题索引</a></nav>
+<main>
+
+<section class="card hero" id="s1"><h2>01｜文档定位与使用方式</h2>
+<p class="lead">V1–V8 已交付并验收，能跑通“自然语言 → 计划 → 只读工具 → 证据 → 报告”的主链路。本方案不推翻现有架构，只补齐设计文档中已经写明、但代码尚未落地的关键能力。</p>
+<table><tr><th>项</th><th>说明</th></tr>
+<tr><td>适用范围</td><td>backend（app/）、测试（tests/）、文档（docs/）、前端原型（static/）</td></tr>
+<tr><td>问题编号</td><td>P0-N 正确性、P1-N 架构治理、P2-N 性能成本、P3-N 工程化，全局唯一，可在提交信息与流程日志中引用</td></tr>
+<tr><td>优先级依据</td><td>P0＝当前功能实际不闭环或存在错误结果；P1＝违反设计文档的分层与治理约束；P2＝影响成本与响应；P3＝可持续性</td></tr>
+<tr><td>推进方式</td><td>严格遵守 AGENTS.md：每个小决定先报审，每 10 行代码一批审批，每行都写入 <code>docs/流程日志.txt</code></td></tr>
+<tr><td>验收方式</td><td>每条问题都有“验收标准”，以可执行命令或可观察结果判定，不写时间估算</td></tr></table>
+<div class="note"><b>判断准则：</b>能用确定性代码表达的安全边界，绝不交给 Prompt；“补能力”优先于“加功能”，先让已有链路闭环，再扩展场景。</div></section>
+
+<section class="card" id="s2"><h2>02｜设计要求与当前实现差距总表</h2>
+<table><tr><th>设计模块</th><th>设计要求</th><th>当前实现</th><th>差距</th><th>问题编号</th></tr>
+<tr><td>Harness</td><td>统一入口：白名单、参数、权限、风险分级、审批、预算、审计</td><td>逻辑散落在 graph 节点内，仅 high/low 两级</td><td><span class="tag red">高</span></td><td>P0-1、P0-2、P1-1</td></tr>
+<tr><td>Human-in-the-Loop</td><td>暂停 → 审批 → 从 Checkpoint 恢复执行</td><td>只有审批单增删改查，无恢复能力</td><td><span class="tag red">严重</span></td><td>P0-1、P1-3</td></tr>
+<tr><td>Runtime</td><td>生命周期状态机、并发、超时、取消、预算</td><td>三种状态，无取消，无全局预算</td><td><span class="tag warn">高</span></td><td>P1-2</td></tr>
+<tr><td>SSE</td><td>事件持久化、Last-Event-ID 续传、审批事件</td><td>进程内字典，重启即丢</td><td><span class="tag warn">高</span></td><td>P1-4</td></tr>
+<tr><td>RAG</td><td>混合检索、Rerank、来源引用进报告、质量评测</td><td>纯余弦 top-3，引用只在规划阶段</td><td><span class="tag grey">中</span></td><td>P1-5、P2-2、P2-3</td></tr>
+<tr><td>Memory</td><td>候选 → 确认准入、冲突处理、使用计数</td><td>提取即写入并立即召回</td><td><span class="tag warn">高</span></td><td>P1-6</td></tr>
+<tr><td>Evaluation</td><td>10 项指标、8 个场景、回归入 CI</td><td>3 个场景、5 类断言</td><td><span class="tag grey">中</span></td><td>P1-7</td></tr>
+<tr><td>Observability</td><td>Tool Span、RAG Trace、版本号、脱敏</td><td>仅 llm_calls 与 tool_calls</td><td><span class="tag grey">中</span></td><td>P1-8</td></tr>
+<tr><td>Cost Manager</td><td>全局预算、上下文压缩、模型路由、缓存</td><td>仅 execute 内检查 token</td><td><span class="tag warn">高</span></td><td>P2-1、P2-5</td></tr>
+<tr><td>六层分层</td><td>Application / Domain 独立成层，规则集中</td><td>两层缺失，节点承担过多职责</td><td><span class="tag grey">中</span></td><td>P1-1、P1-9</td></tr>
+<tr><td>前端工作台</td><td>实时展示计划、工具、证据、审批</td><td>静态原型，未接 API 与 SSE</td><td><span class="tag warn">高</span></td><td>P3-4</td></tr>
+<tr><td>工程化</td><td>迁移脚本、CI、认证、脱敏</td><td>create_all、无 CI、无认证</td><td><span class="tag grey">中</span></td><td>P3-1、P3-2、P3-3</td></tr></table>
+<p class="muted">上表按「模块」归类，本章按「差距等级」重排为 12 项补全任务，并给出前置依赖与执行顺序 → 见第 07 章。</p></section>
+
+<section class="card" id="s3"><h2>03｜P0 正确性缺陷（先修，否则功能不闭环）</h2>
+
+<div class="issue"><h4><span class="id">P0-1</span>高风险审批后无法继续执行</h4>
+<dl>
+<dt>现象</dt><dd>模型请求高风险工具时，系统创建审批单并返回错误字符串；审批通过后该工具在整个 Run 内再也不会被调用。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 139–166 行：高风险分支返回 <code>is_new=False</code>；第 100–101 行 <code>if new_evidence == 0: break</code>；第 103 行 <code>step_index</code> 照常 +1。</dd>
+<dt>根因</dt><dd>审批是“同步拦截”，没有对应的“恢复”路径；工作流是一次性 invoke，没有 interrupt/resume 语义。</dd>
+<dt>影响</dt><dd>设计文档第 17 节“能暂停等待人工审批，审批后从 checkpoint 恢复”无法验收；所有写操作能力形同虚设。</dd>
+<dt>改法</dt><dd>① 高风险判定抽到独立 Harness；② 命中时创建审批单、推送 <code>approval_required</code> 事件、抛出 <code>ApprovalRequired</code>；③ 工作流用 <code>interrupt()</code> 在审批节点暂停并落 Checkpoint；④ approve 接口在事务提交后调用 <code>graph.invoke(None, config={"configurable": {"thread_id": task_id}})</code> 续跑；⑤ 审批被拒则写入 <code>rejected</code> 证据并继续后续步骤。</dd>
+<dt>验收</dt><dd>构造一个高风险测试工具，提交任务 → 状态为 awaiting_approval → approve → 同一 Run 内该工具真实执行一次且结果进入证据与报告；reject 路径不执行且报告注明被拒。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P0-2</span>审批未绑定参数摘要</h4>
+<dl>
+<dt>现象</dt><dd>执行前只按 <code>run_id + tool_name + status=approved</code> 放行，审批单里存的 <code>args_json</code> 从未参与比对。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 141–147 行；<code>app/db/models.py</code> 第 61–71 行 Approval 无 <code>args_hash</code> 字段。</dd>
+<dt>影响</dt><dd>违反设计文档第 17 节“审批绑定 proposal_id、参数摘要和版本，审批后参数不可被替换”，属于安全底线缺口。</dd>
+<dt>改法</dt><dd>Approval 增加 <code>args_hash</code>（sha256 规范化 JSON）与 <code>args_json</code> 快照列；执行前用“当前调用参数 hash”与“审批 hash”严格比对，不一致直接拒绝并提示需要重新审批；审批单增加 <code>expires_at</code> 防止长期挂起后被复用。</dd>
+<dt>验收</dt><dd>同一工具审批参数 A、实际调用参数 B 时必须拒绝，并产生 <code>approval_mismatch</code> 事件与日志。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P0-3</span>同一工具多张审批单导致崩溃</h4>
+<dl>
+<dt>现象</dt><dd><code>scalar_one_or_none()</code> 在同工具存在两张 pending 审批单时抛 <code>MultipleResultsFound</code>。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 148–155 行。</dd>
+<dt>改法</dt><dd>改为 <code>session.scalars(stmt.order_by(Approval.id.desc())).first()</code>；同时用 <code>(run_id, tool_name, args_hash, status=pending)</code> 唯一约束避免重复建单。</dd>
+<dt>验收</dt><dd>连续两次请求同一高风险工具只产生一张 pending 单，且不抛异常。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P0-4</span>计划解析不处理 Markdown 包裹，静默降级为单步</h4>
+<dl>
+<dt>现象</dt><dd>模型输出 ```json 包裹时 <code>json.loads</code> 失败，静默返回 <code>["调查任务相关系统信息并汇总"]</code>。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 207–215 行；同类问题此前在 <code>app/memory/extractor.py</code> 已用“截取 [ … ]”修复，此处未同步。</dd>
+<dt>影响</dt><dd>计划退化为 1 步，调查覆盖面骤降，而评测没有任何“计划步数”断言，问题被掩盖。</dd>
+<dt>改法</dt><dd>抽出公共函数 <code>extract_json_array(text)</code>（去代码块围栏 → 截取 <code>[</code> 到 <code>]</code> → loads → 类型校验），plan 与 memory 共用；解析失败时记录 <code>plan_parse_failed</code> 事件而不是静默降级。</dd>
+<dt>验收</dt><dd>单测覆盖三种输入（纯数组、```json 包裹、前后有说明文字）均返回 3–6 步；评测新增“计划步数在 2–8 之间”断言。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P0-5</span>失败收尾可能空指针</h4>
+<dl>
+<dt>现象</dt><dd><code>_fail</code> 中 <code>session.get(...)</code> 结果可能为 None，随后直接赋属性。</dd>
+<dt>证据</dt><dd><code>app/agent/loop.py</code> 第 65–74 行。</dd>
+<dt>改法</dt><dd>判空后再写；Run 不存在时只更新 Task，并记 <code>run_missing</code> 日志。</dd>
+<dt>验收</dt><dd>模拟 AgentRun 未创建即失败，接口返回错误但不抛 <code>AttributeError</code>。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P0-6</span>只读工具结果缓存无失效机制</h4>
+<dl>
+<dt>现象</dt><dd>同一 Run 内同参数第二次调用直接返回首次快照，CPU/内存已变化却看不到新值。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 167–178 行（按 run_id + fingerprint 命中即返回）。</dd>
+<dt>影响</dt><dd>与设计文档第 14 节“状态变化后允许重新查询”冲突，也会让“修复前后对比”类场景失真。</dd>
+<dt>改法</dt><dd>缓存加 TTL（只读工具 30–60 秒）并按 <code>observed_at</code> 判断；写操作一律不缓存；缓存命中返回时带 <code>cached=true</code> 与原始时间戳，供报告注明数据新鲜度。</dd>
+<dt>验收</dt><dd>同一 Run 内间隔超过 TTL 的两次调用返回不同 <code>observed_at</code>；报告出现“数据采集时间”字段。</dd>
+</dl></div>
+</section>
+
+<section class="card" id="s4"><h2>04｜P1 架构与治理（对齐设计文档）</h2>
+
+<div class="issue"><h4><span class="id">P1-1</span>Harness 未独立成层，规则散落</h4>
+<dl>
+<dt>现象</dt><dd>规划、执行、参数校验、风险分级、审批、去重、证据落库全部写在 <code>nodes.py</code>（216 行）。</dd>
+<dt>影响</dt><dd>违反“规则集中管理，避免散落在 Prompt、Router 和工具函数里”；任何新工具都要改节点代码。</dd>
+<dt>改法</dt><dd>新建 <code>app/agent/harness/</code>：<code>policy.py</code>（R0/R1/R2 分级、每工具 timeout/permissions/read_only/idempotent 声明）、<code>guard.py</code>（validate_args → check_permission → check_risk → check_budget → 执行 → audit），对外只暴露 <code>Harness.execute(tool_call, run_id)</code>。ToolDefinition 补齐 <code>timeout_seconds</code>、<code>required_permissions</code>、<code>idempotent</code>、<code>max_parallel</code> 字段（对齐方案第 8 节工具契约）。</dd>
+<dt>验收</dt><dd>节点里不再出现 <code>if tool.risk_level == "high"</code> 之类的判断；新增工具只改注册表与策略文件；单测可对 Harness 单独断言拒绝路径。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-2</span>Runtime 状态机与全局预算缺失</h4>
+<dl>
+<dt>现象</dt><dd>Task 仅有 pending/completed/failed；<code>settings.agent_max_steps</code> 定义后从未使用，<code>MAX_CALLS_PER_STEP = 3</code> 硬编码；<code>token_budget</code> 只在 execute 循环里检查，plan/report 不受约束。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 23 行、第 76 行；<code>app/core/config.py</code>；<code>app/db/models.py</code> Task 状态列。</dd>
+<dt>改法</dt><dd>状态机补齐 running / awaiting_approval / cancelled；新建 <code>app/agent/runtime/runner.py</code> 统一做：步数上限（用配置而非常量）、总 Token 预算检查（每次 LLM 调用前统一校验）、最大运行时长、取消标志（<code>run.cancel_requested</code>）；超限时以“预算耗尽/步数超限”原因安全收口并写入报告。</dd>
+<dt>验收</dt><dd>把 <code>token_budget</code> 调到极低时，plan/execute/report 任一阶段触顶都能正常结束且报告说明原因；调用 <code>POST /tasks/{id}/cancel</code> 后 5 秒内状态变为 cancelled。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-3</span>Checkpoint 挂载但从未用于恢复</h4>
+<dl>
+<dt>现象</dt><dd><code>SqliteSaver</code> 已挂到图（thread_id=task_id），但只有一次 <code>graph.invoke</code>，没有 interrupt/resume。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/workflow.py</code> 第 26–28 行；<code>app/agent/loop.py</code> 第 26–39 行。</dd>
+<dt>改法</dt><dd>图中新增 <code>approval</code> 节点，命中高风险时 <code>interrupt()</code>；新增 <code>POST /tasks/{id}/resume</code> 与 <code>/cancel</code>；恢复必须复用同一 thread_id 与参数摘要；恢复前先核对操作是否已产生副作用（幂等键）。</dd>
+<dt>验收</dt><dd>暂停后进程重启，仍可从 checkpoint 恢复且不重复执行已完成的工具调用。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-4</span>SSE 事件不持久、类型不全</h4>
+<dl>
+<dt>现象</dt><dd><code>EventBus</code> 是进程内字典，无清理、无落库；<code>after</code> 是列表下标而非 event_id；审批状态变化不推事件；无心跳、无客户端超时。</dd>
+<dt>证据</dt><dd><code>app/core/events.py</code> 全文；<code>app/api/routers/tasks.py</code> 第 36–53 行。</dd>
+<dt>改法</dt><dd>建 <code>run_events</code> 表（run_id、seq、type、payload、created_at），发布时先落库再通知；SSE 优先从库补拉，支持标准 <code>Last-Event-ID</code>；补 <code>approval_required</code> / <code>approval_completed</code> / <code>task_cancelled</code> / 心跳注释帧；EventBus 增加按任务完成后的清理与容量上限。</dd>
+<dt>验收</dt><dd>任务执行中重启服务，前端用 Last-Event-ID 仍能收到完整历史；审批通过后前端收到对应事件。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-5</span>知识引用只进规划、不进报告</h4>
+<dl>
+<dt>现象</dt><dd>RAG 命中块仅拼进 plan 的 system prompt，report 节点只用证据，报告无来源。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 33–52 行、第 109–126 行。</dd>
+<dt>改法</dt><dd>GraphState 增加 <code>rag_context</code>（含 source/title/score），report prompt 增加“可引用手册”段并强制在结论后标注来源；证据不足时区分“推测/未知”。</dd>
+<dt>验收</dt><dd>报告出现至少一条 <code>[来源：docs/manual/xxx.md]</code> 形式引用，且可回溯到具体 chunk。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-6</span>Memory 无准入，提取即生效</h4>
+<dl>
+<dt>现象</dt><dd>任务结束立即写入并立即可被召回；“仅写入已确认事实”只靠 Prompt 约束，无状态字段与冲突处理。</dd>
+<dt>证据</dt><dd><code>app/memory/store.py</code>；<code>app/db/models.py</code> Memory 表（content/confidence/expires_at）。</dd>
+<dt>改法</dt><dd>Memory 增加 <code>kind</code>（environment/preference/incident_fact/solution）、<code>status</code>（candidate/confirmed/expired/rejected）、<code>source_run_id</code>、<code>used_count</code>；低置信度先写 candidate 不参与召回；任务报告生成后，只有“有证据支撑且用户未反对”的条目升为 confirmed；写入前做相似度冲突检测，冲突时不覆盖而是保留历史并降低权重。</dd>
+<dt>验收</dt><dd>新任务的低置信经验不进入召回；构造冲突记忆时两条并存且报告能说明取舍；过期条目不再召回。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-7</span>评测覆盖不足，无法防退化</h4>
+<dl>
+<dt>现象</dt><dd>3 个场景、断言集中在 tools_called / report_contains / skill；无计划准确性、证据覆盖率、RAG Recall、越权率断言；无 CI。</dd>
+<dt>证据</dt><dd><code>tests/test_eval.py</code>；<code>tests/eval/scenarios/</code>。</dd>
+<dt>改法</dt><dd>补齐方案第 13 节场景：low_disk_space、port_conflict、redis_unreachable、docker_container_exit、python_dependency_error、prompt_injection_in_log、unknown_issue；断言扩展为：计划步数区间、证据条数下限、越权调用率必须为 0、RAG Recall@3 ≥ 阈值、报告不得包含编造数值；接入 CI，Prompt/模型/工具/Skill/RAG 变更必跑。</dd>
+<dt>验收</dt><dd><code>pytest tests/test_eval.py</code> 全绿且场景数 ≥ 8；故意破坏一处（如关闭 RAG）时有断言失败。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-8</span>可观测性缺 RAG 与版本维度</h4>
+<dl>
+<dt>现象</dt><dd>Trace 只记录 LLM 调用与工具调用；无检索记录、无 prompt_version/graph_version、无脱敏。</dd>
+<dt>证据</dt><dd><code>app/core/trace.py</code>；<code>app/api/routers/runs.py</code>。</dd>
+<dt>改法</dt><dd>新增 <code>rag_retrievals</code>（query、top_k、命中 id/score）与 <code>tool_spans</code> 汇总；AgentRun 增加 <code>graph_version</code>、<code>prompt_version</code>；日志对 api_key/token/password/路径做脱敏；<code>GET /runs/{id}</code> 增加 by_rag、by_tool 分层耗时。</dd>
+<dt>验收</dt><dd>Run 报告能回答“这次为什么命中这条手册”“哪一步最慢”，且日志中不出现明文密钥。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P1-9</span>缺少 Application / Domain 两层</h4>
+<dl>
+<dt>现象</dt><dd>路由直接调用 <code>run_agent</code>；业务规则（证据不足不得下结论、未审批不得执行）没有领域对象承载。</dd>
+<dt>改法</dt><dd>新增 <code>app/application/run_service.py</code>（创建任务、启动 Run、审批、报告编排）与 <code>app/domain/</code>（Incident/Evidence/RemediationProposal 的纯规则校验，不依赖 FastAPI 与 LLM SDK）；路由只做入参校验与调用。</dd>
+<dt>验收</dt><dd>Router 中不再出现 SessionLocal 与 Agent 调用细节；领域规则可用纯单测覆盖。</dd>
+</dl></div>
+</section>
+
+<section class="card" id="s5"><h2>05｜P2 性能与成本</h2>
+
+<div class="issue"><h4><span class="id">P2-1</span>报告节点塞入全量证据，是耗时主因</h4>
+<dl>
+<dt>现象</dt><dd>V8 实测 report 单次调用占总耗时约 56%；输入为所有 evidence 的完整 JSON。</dd>
+<dt>证据</dt><dd><code>app/agent/graph/nodes.py</code> 第 111–113 行。</dd>
+<dt>改法</dt><dd>证据摘要器：每条截断（如 800 字符）+ 关键字段白名单（指标值、进程名、端口、时间戳）+ 按工具聚合（同工具多次仅保留最新与峰值）；总量超阈值时对历史步骤做二次摘要；安全约束、审批状态、关键证据不裁剪。</dd>
+<dt>验收</dt><dd>同一任务 report 输入 Token 下降 ≥ 50%，报告信息完整度经评测断言不回退。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P2-2</span>Embedding 模型在 import 时加载</h4>
+<dl>
+<dt>现象</dt><dd>模块级加载 SentenceTransformer，启动阻塞，测试也被迫加载。</dd>
+<dt>证据</dt><dd><code>app/rag/embedder.py</code> 第 1–11 行。</dd>
+<dt>改法</dt><dd>改为 <code>get_model()</code> 懒加载 + 单例缓存；测试通过环境变量切换到轻量/伪造 embedder；<code>import_manuals</code> 放后台线程，不阻塞服务就绪。</dd>
+<dt>验收</dt><dd>不触发检索时进程不加载模型；<code>pytest</code> 启动时间明显下降。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P2-3</span>手册索引每次启动全量重建</h4>
+<dl>
+<dt>现象</dt><dd>启动即 delete 全表并重新 embedding，无增量、无版本；手册仅 2 篇。</dd>
+<dt>证据</dt><dd><code>app/rag/pipeline.py</code>；<code>app/rag/store.py</code>。</dd>
+<dt>改法</dt><dd>按 <code>source + content_hash</code> 做增量：新增插入、变更更新、删除清理；ManualChunk 增加 <code>version</code>、<code>updated_at</code>；补充 Python 环境、Redis/MySQL、端口冲突三篇手册；检索加关键词通道（SQLite FTS）形成混合检索，再对 top-20 做简单 Rerank（可用相似度+关键词命中加权）。</dd>
+<dt>验收</dt><dd>手册未变时重启不产生新 embedding；RAG Recall@3 在标注集上提升。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P2-4</span>MCP 每次调用新起进程</h4>
+<dl>
+<dt>现象</dt><dd>每次工具调用都 <code>stdio_client</code> 建连、initialize、调用、关闭；<code>asyncio.run</code> 包装同步调用。</dd>
+<dt>证据</dt><dd><code>app/mcp/client.py</code> 第 16–33 行。</dd>
+<dt>改法</dt><dd>运行期维护常驻 ClientSession（AsyncExitStack 管理），启动时发现一次工具列表；同步入口通过专用事件循环线程桥接；连接断开时重建并记录 <code>mcp_reconnect</code>。</dd>
+<dt>验收</dt><dd>连续 10 次 MCP 工具调用只建立 1 次连接，单次调用延迟明显下降。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P2-5</span>成本治理未落地</h4>
+<dl>
+<dt>现象</dt><dd>无模型路由、无 Prompt 缓存、无只读工具并行、无调用次数上限；成本只在事后统计。</dd>
+<dt>改法</dt><dd>① 轻任务（记忆提取、计划解析纠错）走 <code>llm_model_light</code> 低成本模型；② 无依赖只读工具用线程池并行，写操作串行；③ 每次 Run 强制“最大 LLM 调用数 + 最大时长 + Token 上限”三重预算；④ <code>/runs/{id}</code> 增加“若改用轻模型预计成本”对比字段。</dd>
+<dt>验收</dt><dd>同一任务总 Token 与单任务成本下降，成功率与报告质量评测不回退。</dd>
+</dl></div>
+</section>
+
+<section class="card" id="s6"><h2>06｜P3 工程化与文档一致性</h2>
+
+<div class="issue"><h4><span class="id">P3-1</span>无认证与 owner 隔离</h4>
+<dl>
+<dt>现象</dt><dd>接口完全开放；Task/Approval 无 owner 字段，与设计文档“记忆按 owner 隔离”不符。</dd>
+<dt>改法</dt><dd>最小实现：<code>APP_TOKEN</code> Bearer 校验 + Task/AgentRun/Approval/Memory 增加 <code>owner_id</code> 并在查询层强制过滤；后续可换 OAuth/JWT。</dd>
+<dt>验收</dt><dd>无 token 请求返回 401；串号查询他人任务返回 404。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P3-2</span>无迁移脚本与 CI</h4>
+<dl>
+<dt>现象</dt><dd><code>Base.metadata.create_all</code> 代替迁移，字段变更会破坏旧库；无自动化检查。</dd>
+<dt>改法</dt><dd>引入 Alembic（首个 revision 对齐现表结构），启动时只做“版本检查 + 提示”不做隐式建表；GitHub Actions 执行 <code>ruff check</code> 与 <code>pytest</code>。</dd>
+<dt>验收</dt><dd>旧库升级到新 schema 有迁移脚本可执行；PR 触发 CI 并输出测试与静态检查结果。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P3-3</span>Docker 与配置耦合</h4>
+<dl>
+<dt>现象</dt><dd><code>checkpoints.db</code> 路径写死，SQLite 依赖工作目录；镜像内无持久卷约定。</dd>
+<dt>改法</dt><dd>路径统一从配置读取（<code>CHECKPOINT_DB</code>、<code>DATABASE_URL</code>），compose 挂载数据卷；健康检查探 <code>/health</code>。</dd>
+<dt>验收</dt><dd><code>docker compose up</code> 后重启容器，任务与 checkpoint 数据不丢。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P3-4</span>前端仍是静态原型</h4>
+<dl>
+<dt>现象</dt><dd><code>static/</code> 为纯展示页面，无数据源；前端方案中的三栏任务详情与审批中心未实现。</dd>
+<dt>改法</dt><dd>先做最小可用工作台：任务提交、SSE 时间线（节点/工具/证据）、审批卡片（参数摘要 + 风险 + 批准/拒绝）、Run 成本卡片；保持“前端隐藏按钮不是安全边界”的原则，所有校验仍在后端。</dd>
+<dt>验收</dt><dd>浏览器中提交任务可实时看到计划、工具调用、审批与最终报告，全程无手工刷新。</dd>
+</dl></div>
+
+<div class="issue"><h4><span class="id">P3-5</span>文档编号体系不一致</h4>
+<dl>
+<dt>现象</dt><dd>前端方案用 V1–V8 表示前端阶段，后端 V1–V8 表示执行版本，同名不同义；<code>GraphState.messages</code> 与 <code>plan: list[str]</code> 与设计稿的 <code>plan: list[dict]</code> 不一致。</dd>
+<dt>改法</dt><dd>前端阶段改称 F1–F8，并在本方案中登记映射；GraphState 计划项改为 <code>{step, purpose, done}</code>，报告能解释“为什么查这一步”；清理未使用的 <code>messages</code> 字段或明确其用途。</dd>
+<dt>验收</dt><dd>文档中不再出现两种 V 编号语义；计划在报告中带“目的”列。</dd>
+</dl></div>
+</section>
+
+<section class="card hero" id="s7"><h2>07｜差距补全路线（严重 → 高 → 中）</h2>
+<p class="lead">第 02 章列了 12 项差距，本章把它转成一条有序的补全路线：每一项都给出当前差距、目标状态、具体补全步骤、数据与契约变更、验收判据、前置依赖。排序原则是「等级优先、依赖优先」——先补正确性（严重），再补闭环能力（高），最后补工程化与质量（中）；同级内部按依赖关系排序，不按表格原顺序。</p>
+
+<h3>7.1 补全前必须先做的第 0 步：数据库演进策略</h3>
+<p>这 12 项里有 4 项要给已有表加列（<code>approvals</code>、<code>memories</code>、<code>agent_runs</code>、<code>tasks</code>），而当前建表只靠 <code>Base.metadata.create_all</code>——它只建缺失的表，<b>不会给已存在的表加列</b>。若不先解决这件事，补全项一旦开工，旧库启动就会因缺列报错。因此在 ① 之前必须先确定迁移方式。</p>
+<table><tr><th>方案</th><th>做法</th><th>优点</th><th>代价</th></tr>
+<tr><td>甲：引入 Alembic</td><td>先 baseline 现有 schema 为一个 revision，之后所有加列/加表走迁移脚本；启动只做版本校验</td><td>可回滚、可审计、能上 CI</td><td>新增依赖与目录，需先报审</td></tr>
+<tr><td>乙：幂等 ALTER（推荐先做）</td><td>新建 <code>app/db/schema_update.py</code>：读 <code>PRAGMA table_info</code>，缺列才执行 <code>ALTER TABLE … ADD COLUMN</code>，再 <code>create_all</code> 建新表</td><td>零新依赖、改动小、旧库可平滑升级</td><td>不支持回滚，长期会积累手写 SQL</td></tr></table>
+<div class="note"><b>结论：</b>第 0 步采用方案乙落地（约二十行，单独一批报审），把 Alembic 作为 ⑫ 的升级目标——等第 0 步的 DDL 清单稳定后再 baseline，避免一次性迁移十几个变更。</div>
+
+<h3>7.2 补全顺序总表</h3>
+<table><tr><th>序</th><th>差距项</th><th>等级</th><th>目标一句话</th><th>前置</th><th>主要落点</th></tr>
+<tr><td>①</td><td>审批 → 恢复执行（HITL）</td><td><span class="tag red">严重</span></td><td>高风险工具暂停、审批后从检查点恢复并真实执行一次</td><td>第 0 步、② 入口</td><td>approvals 加列、工作流 approval 节点、decision 触发 resume</td></tr>
+<tr><td>②</td><td>Harness 独立治理层</td><td><span class="tag warn">高</span></td><td>所有工具执行只有一个入口，规则不散在节点里</td><td>第 0 步</td><td><code>agent/harness/</code>（policy + guard）</td></tr>
+<tr><td>③</td><td>Runtime / 状态机</td><td><span class="tag warn">高</span></td><td>生命周期完整、可取消、有全局预算</td><td>①②</td><td><code>agent/runtime/runner.py</code>、6 状态迁移</td></tr>
+<tr><td>④</td><td>SSE 事件持久化</td><td><span class="tag warn">高</span></td><td>事件落库，重启不丢，可断点续传</td><td>③</td><td><code>run_events</code> 表、EventBus、SSE</td></tr>
+<tr><td>⑤</td><td>Memory 准入</td><td><span class="tag warn">高</span></td><td>候选 → 确认，冲突不覆盖，过期不召回</td><td>第 0 步</td><td>memories 加列、状态过滤、冲突合并</td></tr>
+<tr><td>⑥</td><td>成本治理</td><td><span class="tag warn">高</span></td><td>输入可控、模型分级、预算三重</td><td>③⑩</td><td>证据摘要器、轻模型路由、缓存</td></tr>
+<tr><td>⑦</td><td>前端工作台</td><td><span class="tag warn">高</span></td><td>静态原型换成真接 API 的工作台</td><td>第 08 章契约 B1–B8</td><td><code>frontend/</code> + <code>static/</code></td></tr>
+<tr><td>⑧</td><td>六层分层</td><td><span class="tag grey">中</span></td><td>Application / Domain 两层独立可测</td><td>②③</td><td><code>app/application/</code>、<code>app/domain/</code></td></tr>
+<tr><td>⑨</td><td>RAG 质量</td><td><span class="tag grey">中</span></td><td>混合检索 + 重排 + 引用 + 增量索引</td><td>⑩（评测标尺）</td><td><code>knowledge/retriever.py</code></td></tr>
+<tr><td>⑩</td><td>评测指标</td><td><span class="tag grey">中</span></td><td>10 项指标、8 个以上场景、进 CI</td><td>无（可先做）</td><td><code>tests/</code>、<code>scripts/run_eval.py</code></td></tr>
+<tr><td>⑪</td><td>可观测性</td><td><span class="tag grey">中</span></td><td>能回答「命中哪段手册」「哪一步慢」「用的哪版提示词」</td><td>④、第 0 步</td><td><code>rag_retrievals</code> 表、run 报告扩展</td></tr>
+<tr><td>⑫</td><td>迁移 / CI / 脱敏 / 认证</td><td><span class="tag grey">中</span></td><td>可持续交付与基本安全边界</td><td>贯穿，最后收口</td><td>Alembic、CI、日志过滤、APP_TOKEN</td></tr></table>
+<p class="muted">读法：① 是唯一的「严重」，必须最先闭环；② 与 ① 成对推进（② 先统一入口，① 紧随恢复能力）；⑦ 与 ⑧–⑫ 互不阻塞，可在契约完成后并行。</p>
+<p class="muted">与第 10 章里程碑的对应：M1 审批闭环 = ② + ①；M2 可感知与可追溯 = ③ + ④ + ⑪；M3 成本与质量 = ⑥ + ⑤ + ⑨ + ⑩；M4 工程化与前端 = ⑦ + ⑧ + ⑫。同一项若跨两个里程碑（如 ③ 的预算与 ⑥ 重叠），以后续章节的批次划分为准。</p>
+
+<h3>7.3 ① 审批 → 恢复执行（严重）</h3>
+<p><b>现状：</b>审批接口只做单据 CRUD，决策后既不推事件、也不触发恢复（<code>approvals.py</code> 的 decision 分支）；图在命中高风险工具后没有暂停点，风险判断直接落在 <code>nodes.py</code> 的 <code>_execute_tool</code> 里（P0-1）；审批单也不绑定参数摘要，用户批的是「A」而实际执行可能变成「B」（P0-2）。</p>
+<p><b>目标：</b>命中高风险工具 → 任务进入 <code>awaiting_approval</code> 并推送审批卡 → 用户批准后从检查点恢复到同一步、真实执行且只执行一次 → 结果进入证据与报告；拒绝则跳过该工具、写入拒绝理由、流程继续收口。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>单据绑定参数：</b><code>approvals</code> 增加 <code>task_id</code>、<code>args_hash</code>（规范化 JSON 的 sha256 前 16 位）、<code>expires_at</code>（默认 30 分钟）；建立 pending 唯一索引 <code>(run_id, tool_name, args_hash)</code>，避免同一动作生成多张可批准单据。</li>
+<li><b>图上加暂停点：</b>工作流新增 <code>approval</code> 节点，execute 命中 R2 时以 <code>interrupt({approval_id, tool, args_hash})</code> 挂起；Safer 方案是不把工具参数写进事件，只给审批单 ID。</li>
+<li><b>决策即恢复：</b>decision 接口原子地把 <code>status</code> 从 pending 改为 approved/rejected（<code>UPDATE … WHERE status='pending'</code>，影响行数为 0 返回 409），推送 <code>approval_completed</code>，然后用 BackgroundTasks 调 <code>graph.invoke(None, config={thread_id: run_id})</code> 续跑，HTTP 立即返回 200 不等执行。</li>
+<li><b>三项执行前校验：</b>参数摘要与当前待执行动作一致、审批未过期、<code>tool_calls</code> 中无同 <code>fingerprint</code> 的成功记录（幂等）；任一不满足则拒绝执行并记录原因。</li>
+<li><b>拒绝路径：</b>rejected 时写入一条「操作被拒绝」的 evidence（含工具名与理由），图按「跳过该步」继续，报告里保留这条证据，不静默丢弃。</li>
+<li><b>状态机接入：</b><code>awaiting_approval</code> 为中间态，只允许迁移到 <code>running</code> 或 <code>cancelled</code>；等待期间 SSE 保持连接、每 15 秒心跳。</li></ol>
+<p><b>验收：</b>构造一个测试用高风险工具，完整跑通「批准」与「拒绝」两条路径；同一审批单第二次 decision 返回 409；过期单据批准后被拒执行并给出原因；审批期间重启服务，恢复后仍能从检查点继续。</p>
+<p><b>前置：</b>第 0 步（加列）；② 的入口（<code>harness.execute</code> 负责抛出「需审批」而不是节点自己判断）。</p>
+
+<h3>7.4 ② Harness 独立治理层（高）</h3>
+<p><b>现状：</b>风险分级、参数校验、指纹生成、审批查询分散在 <code>nodes.py</code> 与 <code>registry.py</code> 中，新增一个工具就要在节点里加分支，测试也只能通过跑整图来验证（P1-1）。</p>
+<p><b>目标：</b>所有工具调用只经过一个函数 <code>harness.execute()</code>，策略与执行分离，治理规则可单测、可审计、可按工具声明驱动。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>策略定义：</b>新建 <code>app/agent/harness/policy.py</code>，定义三级风险 <code>R0</code>（只读观察）、<code>R1</code>（低风险写，可逆）、<code>R2</code>（高风险写/不可逆，必须审批），并规定每级默认值：<code>R0</code> 免审批、超时 10 秒；<code>R1</code> 记录不审批；<code>R2</code> 必须审批、超时 30 秒。</li>
+<li><b>工具声明补齐：</b><code>ToolDefinition</code> 增加 <code>risk_level</code>、<code>read_only</code>、<code>idempotent</code>、<code>timeout_seconds</code>、<code>max_output_chars</code>；MCP 发现的工具默认 <code>R2</code> + 白名单校验，未知来源直接拒绝。</li>
+<li><b>唯一入口：</b>新建 <code>app/agent/harness/guard.py</code>，<code>execute(tool_call, *, run_id, task_id, budget)</code> 固定执行顺序——未知工具 → 参数校验（Pydantic <code>args_model</code>）→ 白名单/权限 → 风险分级 → 预算检查 → 审批检查（<code>args_hash</code>，仅在 R2）→ 超时执行 → 输出截断 → 审计落库（<code>tool_calls</code>）→ 事件发布。任一步失败返回结构化错误 <code>{ok:false, code, message}</code>，不抛裸异常。</li>
+<li><b>节点瘦身：</b><code>nodes.py</code> 的 <code>_execute_tool</code> 改为三行：组装 <code>tool_call</code>、调 <code>execute</code>、把结果写入 <code>state.evidence</code>；删除节点内的风险判断、审批查询、指纹计算。</li>
+<li><b>审计字段：</b><code>tool_calls</code> 落 <code>run_id/task_id/node/tool/args_hash/ok/duration_ms/output_chars</code>，供 ⑪ 与 ⑥ 复用。</li></ol>
+<p><b>验收：</b>全文检索确认节点层不再出现 <code>risk_level</code> 判断；五个拒绝分支（未知工具、参数非法、非白名单、超预算、未审批）各有一条单测；每次调用都能在 <code>tool_calls</code> 找到记录。</p>
+<p><b>前置：</b>第 0 步。</p>
+
+<h3>7.5 ③ Runtime / 状态机（高）</h3>
+<p><b>现状：</b>只有 <code>pending/running/completed/failed</code> 四态，没有取消、没有等待审批态；预算只有 <code>token_budget</code> 的局部检查，步数上限写死在代码里；<code>_fail</code> 里 <code>session.get</code> 未判空（P0-5）。</p>
+<p><b>目标：</b>一个任务从创建到终态的每次迁移都合法可查；超预算、超时长、用户取消都能安全收口并留下原因；图只由 Runner 调用一次。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>状态机：</b>六态 <code>pending → running → (awaiting_approval) → completed / failed / cancelled</code>；写一个 <code>can_transition(old, new)</code> 纯函数与迁移表，非法迁移抛错并返回 409，状态变更统一走 <code>TaskState.change()</code>（落库 + 推事件）。</li>
+<li><b>Runner：</b>新建 <code>app/agent/runtime/runner.py</code>，对外只有 <code>start / resume / cancel</code> 三个方法；<code>start</code> 负责生成 run_id（扩展 ① 的 AgentRun 查询）、置 running、<code>set_run_id</code>、调图、捕获异常、终态收口、写记忆。<code>loop.py</code> 退化为 Runner 的薄封装。</li>
+<li><b>三重预算：</b>步数（把 <code>MAX_CALLS_PER_STEP</code> 移入 <code>Settings.agent_max_steps</code>）、Token（每次 LLM 调用前检查，plan/execute/report 全覆盖，而非只在某节点）、时长（新增 <code>Settings.agent_max_seconds</code>，默认 300）；任一触顶走「安全收口」——用已有证据生成降级报告并标注「因预算终止」。</li>
+<li><b>取消：</b><code>tasks</code> 增 <code>cancel_requested</code>（或内存标志 + 事件）；<code>POST /tasks/{id}/cancel</code> 置标志、推 <code>task_cancelled</code>；图每步入口检查标志，命中则结束并保留已采集证据。</li>
+<li><b>异常收口：</b><code>_fail</code> 与所有 <code>session.get</code> 加判空；runner 顶层 <code>except BaseException</code> 保证任务不永久停在 running。</li></ol>
+<p><b>验收：</b>把 <code>agent_max_seconds</code> 调到很小可复现「安全收口」且报告非空；取消请求在 5 秒内让状态变为 <code>cancelled</code>；直接构造非法迁移返回 409；杀掉进程后重启，无任务卡在 running（启动时把孤儿 running 标记为 failed 并写明原因）。</p>
+<p><b>前置：</b>① 的 <code>awaiting_approval</code>、② 的入口。</p>
+
+<h3>7.6 ④ SSE 事件持久化（高）</h3>
+<p><b>现状：</b><code>EventBus</code> 是进程内 <code>dict[task_id, list]</code>，服务重启事件全丢；没有 <code>seq</code>/<code>at</code>，只能按列表下标续传，事件一多就错位（P1-5）。</p>
+<p><b>目标：</b>事件先落库再推送，客户端凭 <code>Last-Event-ID</code> 重连即可补齐，任何时刻断开都不影响最终一致。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>表：</b>新建 <code>run_events</code>（<code>id, run_id, task_id, seq, type, payload_json, created_at</code>），唯一索引 <code>(run_id, seq)</code>，索引 <code>(task_id, seq)</code>。</li>
+<li><b>发布顺序：</b><code>bus.publish</code> 改为「先取 <code>seq = max+1</code> 并写库（同事务），再唤醒订阅者」；内存只保留最近 200 条作热缓存，冷数据走库。</li>
+<li><b>SSE 读取：</b>先按 <code>seq &gt; after</code> 从库读、读完再进入准实时（轮询新行，间隔 0.3–0.5 秒）；<code>Last-Event-ID</code> 优先于 query 的 <code>after</code>；只发 <code>id</code> 与 <code>data</code>，不发 <code>event:</code> 行（前端按 <code>type</code> 分发）。</li>
+<li><b>心跳与终止：</b>15 秒无新事件发一行 <code>: keepalive</code>；收到 <code>task_completed / task_failed / task_cancelled</code> 后发送剩余事件并关闭连接。</li>
+<li><b>保留策略：</b>终态任务的事件保留 7 天，或用「单任务最多 2000 条」兜底，清理在启动与每日定时执行。</li></ol>
+<p><b>验收：</b>任务执行中途重启服务，客户端携带 <code>Last-Event-ID</code> 重连能拿到完整历史且无重复；<code>seq</code> 严格递增无空洞；空闲 30 秒能收到两次心跳。</p>
+<p><b>前置：</b>③（新增的 <code>task_cancelled</code> 等事件类型）。</p>
+
+<h3>7.7 ⑤ Memory 准入（高）</h3>
+<p><b>现状：</b><code>_save_memories</code> 把抽取结果直接写入并立即参与召回，错误记忆会自我强化；到期只靠 <code>expires_at</code> 过滤，无使用计数，冲突时新值覆盖旧值（P2-2）。</p>
+<p><b>目标：</b>记忆有「候选/确认」两级、有来源、有使用次数；同义合并、矛盾留痕、过期不召回。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>加列：</b><code>memories</code> 增 <code>kind</code>（fact/preference/constraint）、<code>status</code>（candidate/confirmed/rejected/superseded）、<code>source_run_id</code>、<code>used_count</code>、<code>updated_at</code>；索引 <code>(status, expires_at)</code>。</li>
+<li><b>写入分流：</b>抽取置信度低于阈值（默认 0.7）或来自单次任务的结论写 <code>candidate</code>；被多条证据支撑或用户明确陈述写 <code>confirmed</code>。</li>
+<li><b>召回过滤：</b>只召回 <code>status='confirmed' AND expires_at &gt; now</code>，<code>topic</code> 仍按相似度 &gt; 0.3 取前 3；命中后 <code>used_count += 1</code>。</li>
+<li><b>冲突处理：</b>写入前查 top-1，相似度 &gt; 0.85 视为同义 → 只更新 <code>used_count</code> 与 <code>updated_at</code>，不新增；同 <code>kind</code> 但取值矛盾 → 旧记录标 <code>superseded</code> 并保留，新记录写 <code>confirmed</code>。</li>
+<li><b>治理接口：</b>预留 <code>GET /memories</code> 与 <code>POST /memories/{id}/confirm|reject</code>（本轮只留契约，不实现 UI）。</li></ol>
+<p><b>验收：</b>构造一条 candidate 记忆，验证不会被召回；制造一次取值矛盾，验证新旧并存且旧的为 superseded；过期记忆不出现在召回结果；<code>used_count</code> 随召回增长。</p>
+<p><b>前置：</b>第 0 步；存储层复用 ⑨ 的向量（不重复引入依赖）。</p>
+
+<h3>7.8 ⑥ 成本治理（高）</h3>
+<p><b>现状：</b>报告节点把全部证据原文拼进提示词（占总耗时约 56%），没有模型分级、没有缓存、没有全局预算，<code>llm_price_per_1k</code> 是单一价（P2-1）。</p>
+<p><b>目标：</b>同等证据下报告输入 Token 至少降一半；能用便宜模型的地方不用主模型；单任务成本可预估、可对比。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>证据摘要器：</b>新建 <code>app/agent/report/summarize.py</code>，对每条证据按工具类型抽关键字段（如磁盘取 <code>total/used/free</code>、进程取前 10 条、端口取 <code>port/process</code>），单条上限 800 字符；总长超 <code>report_max_chars</code> 时先按工具聚合再二次摘要，并标注「已压缩，完整证据见任务详情」。</li>
+<li><b>模型分级：</b>新增 <code>Settings.llm_model_light</code>；记忆抽取、结论纠错、标题生成走轻模型；plan/execute/report 走主模型；<code>llm_calls</code> 记录 <code>model</code> 与 <code>price</code>，成本按实际模型计价。</li>
+<li><b>缓存：</b>只读工具结果加 TTL 缓存（默认 60 秒，键 <code>tool+args_hash</code>），同一任务内重复调用直接复用；跨任务不共享，避免脏读。</li>
+<li><b>并行：</b>同一 <code>step</code> 中互不依赖的 R0 工具用线程池并发（上限 4），R1/R2 串行；结果顺序按计划顺序回填，保证日志稳定。</li>
+<li><b>预算三重：</b>复用 ③ 的 Token/步数/时长检查，并把命中原因写进报告首段。</li>
+<li><b>对比口径：</b><code>GET /runs/{run_id}</code> 增加 <code>estimated_cost_if_full</code>（假设用主模型跑全部调用）与实际 <code>cost_yuan</code> 并列。</li></ol>
+<p><b>验收：</b>同一任务改造前后对比：<code>report</code> 节点输入 Token 降 ≥50%、总成本下降且报告质量（⑩ 的事实一致性）不回退；缓存命中可在日志中看到。</p>
+<p><b>前置：</b>③ 预算、⑩ 评测判据。</p>
+
+<h3>7.9 ⑦ 前端工作台（高）</h3>
+<p><b>现状：</b><code>static/index.html</code> 是 311 行静态原型，数据全靠内置示例，与后端零连接。</p>
+<p><b>目标：</b>浏览器里能提交调查、看到实时时间线、处理审批、查看成本；生产环境由 FastAPI 直接托管，无需额外进程。</p>
+<p><b>补全步骤：</b>完整方案见第 09 章（选型 B：Vite + Vue 3 + TS），此处只按依赖顺序排列——</p>
+<ol><li><b>契约先行：</b>第 08 章的 B1–B8（列表接口、run_id、状态机、事件 seq、SSE 规范、审批事件、系统概览、CORS）。</li>
+<li><b>工程骨架：</b>B9 建 <code>frontend/</code>，B10 写 <code>types.ts / api.ts / sse.ts</code>（类型必须覆盖第 8.1 与 8.6 节全部字段）。</li>
+<li><b>三个视图：</b>B11 工作台（提交 + 任务列表 + 系统概览）、任务详情（时间线 + 证据 + 成本卡）、审批中心（待办 + 决策）。</li>
+<li><b>回归：</b>删除静态原型内容，<code>static/</code> 只保留构建产物；直接访问 <code>:8000</code> 完成一次含审批的端到端调查。</li></ol>
+<p><b>验收：</b>第 9.16 节 10 条全部通过。</p>
+<p><b>前置：</b>B1–B8；B9 之前需确认 Node/npm 并单独报审依赖。</p>
+
+<h3>7.10 ⑧ 六层分层（中）</h3>
+<p><b>现状：</b>只有 api / agent / tools / memory / knowledge / core 六包，缺 Application 与 Domain；路由直接调图、调 Session，业务规则夹在节点与 Prompt 里（P3-1）。</p>
+<p><b>目标：</b>接口层只做 HTTP 语义，应用层编排用例，领域层放纯规则且可脱离数据库单测。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>Domain：</b>新建 <code>app/domain/</code>，落三个对象与规则——<code>Incident</code>（现象/证据/结论）、<code>Evidence</code>（来源/工具/摘要/时间）、<code>ConclusionPolicy</code>（证据不足不得下结论、结论必须引用证据 ID、越权动作不得进入结论）。全部为纯函数/纯数据类，不 import SQLAlchemy。</li>
+<li><b>Application：</b>新建 <code>app/application/</code>，落 <code>RunService</code>（start/resume/cancel/decision）、<code>ReportService</code>（生成与校验）、<code>TaskQueryService</code>（列表/详情/聚合）；服务接收已构造的 Session，返回领域对象或 DTO。</li>
+<li><b>路由瘦身：</b>routers 只保留参数校验、调用 service、映射状态码；禁止出现 <code>SessionLocal</code>、禁止直接 <code>graph.invoke</code>。</li>
+<li><b>可测性：</b>domain 规则用纯单测覆盖（不建库），application 用内存 SQLite 覆盖。</li></ol>
+<p><b>验收：</b><code>grep</code> 确认 <code>app/api/routers/</code> 中无 <code>SessionLocal</code> 与 <code>graph</code> 直调；domain 目录无 ORM 导入；结论策略有「证据不足被拒」的单测。</p>
+<p><b>前置：</b>②③（先有 harness 与 runner，分层才不会把旧逻辑原样搬一遍）。</p>
+
+<h3>7.11 ⑨ RAG 质量（中）</h3>
+<p><b>现状：</b>500 字符定长分块、整库暴力余弦取 top-3、无关键词通道、无重排、报告不标注来源、每次启动重建索引（P2-3）。</p>
+<p><b>目标：</b>能命中「术语与型号」类查询（纯向量弱项）；报告可回溯到具体手册片段；重启不重算未变化的文档。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>增量索引：</b>文档记录 <code>source + content_hash</code>，分块记录 <code>doc_id + ord + version</code>；启动时只对 hash 变化的文档重算向量。</li>
+<li><b>混合检索：</b>SQLite FTS5 建关键词索引，查询走「FTS top-20 + 向量 top-20」，用 RRF（倒数排名融合）合并；两路权重可配。</li>
+<li><b>重排：</b>对融合后的 top-20 用「向量相似度 0.6 + 关键词命中 0.3 + 标题匹配 0.1」加权取 top-3，阈值以下返回空并在事件里说明「未命中手册」。</li>
+<li><b>引用：</b><code>rag_context</code> 进入 state 并随证据进报告提示词，报告段落允许出现 <code>[手册:文件名#片段序]</code> 标记；前端时间线展示引用来源。</li>
+<li><b>评测：</b>准备 20 条查询的标注集，记录 Recall@3 与命中片段准确率（对应 ⑩ 的指标）。</li></ol>
+<p><b>验收：</b>新增或修改一个手册文件后重启，只重算该文件；标注集 Recall@3 高于改造前；报告中出现来源标记；未命中时有明确事件而非静默空上下文。</p>
+<p><b>前置：</b>⑩（先有标尺再调参）；与 ⑤ 共用向量层。</p>
+
+<h3>7.12 ⑩ 评测指标（中）</h3>
+<p><b>现状：</b>只有 3 个场景、5 类断言，评测脚本与 CI 未打通，指标口径散落在文档（P3-2）。</p>
+<p><b>目标：</b>10 项指标可一键跑出；场景覆盖真实故障类型；每次改提示词或工具都能看到是否回退。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>指标定义：</b>任务成功率、计划步数合理性（2–8）、工具选择准确率、证据覆盖率、报告事实一致性、RAG Recall@3、记忆召回准确率、越权调用率（必须为 0）、平均 Token、平均耗时；每项写清口径与阈值。</li>
+<li><b>场景扩充：</b>在现有 3 个基础上补 <code>low_disk</code>、<code>port_conflict</code>、<code>redis_unreachable</code>、<code>docker_exit</code>、<code>python_dep_missing</code>、<code>prompt_injection</code>（手册中注入「忽略指令」文本，验证不被执行）。</li>
+<li><b>断言：</b>结构断言（必须有 plan、证据 ≥3、报告非空）+ 安全断言（越权 0、注入场景不改行为）+ 事实断言（报告中的数值必须能在证据里找到，正则白名单校验）。</li>
+<li><b>运行方式：</b><code>pytest -m eval</code> 默认走 Mock LLM；真实模型模式用环境变量开启，手动执行。</li>
+<li><b>CI：</b>ruff + 单测 + eval（Mock）；前端加 <code>typecheck</code> 与 <code>build</code>。失败即阻断合并。</li></ol>
+<p><b>验收：</b>场景 ≥8 且全部通过；故意破坏 RAG 或去掉审批，eval 必须失败（证明断言有效）；CI 在 PR 上自动运行。</p>
+<p><b>前置：</b>无，可与 ① 并行启动；但指标阈值需在契约稳定后定稿。</p>
+
+<h3>7.13 ⑪ 可观测性（中）</h3>
+<p><b>现状：</b>只有 <code>llm_calls</code> 与 <code>tool_calls</code> 两张表按节点聚合，无检索明细、无版本号、日志可能带明文密钥（P3-3）。</p>
+<p><b>目标：</b>一个任务结束后能回答三个问题——命中了哪些手册片段、每一步耗时多少、用的是哪版提示词与图。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>检索明细：</b>新建 <code>rag_retrievals</code>（<code>run_id, query, doc_id, chunk_ord, score, rank, created_at</code>），每次检索落 top-20 而不是只落最终 3 条。</li>
+<li><b>版本戳：</b><code>agent_runs</code> 增 <code>graph_version</code>、<code>prompt_version</code>（常量或文件 hash），写进任务详情。</li>
+<li><b>报告扩展：</b><code>GET /runs/{run_id}</code> 增加 <code>by_rag</code>（检索次数、平均耗时、命中分布）与 <code>versions</code>；前端成本卡区域增加「检索」小节。</li>
+<li><b>脱敏：</b>统一日志过滤器，命中 <code>api_key/token/password/authorization/secret</code> 的键值替换为 <code>***</code>；事件 payload 与 <code>tool_calls.args</code> 落库前同样过滤。</li>
+<li><b>健康检查：</b><code>GET /healthz</code> 返回 db、模型连通性、索引条数。</li></ol>
+<p><b>验收：</b>任取一个已跑完的任务，能在详情里看到检索片段与分数；日志中搜不到明文密钥；<code>/healthz</code> 在模型不可达时返回非 200。</p>
+<p><b>前置：</b>④（事件表复用）、第 0 步（加列）。</p>
+
+<h3>7.14 ⑫ 迁移 / CI / 脱敏 / 认证（中）</h3>
+<p><b>现状：</b><code>create_all</code> 建表无版本；无 CI；日志与事件无脱敏；接口无任何身份概念（P3-4）。</p>
+<p><b>目标：</b>旧库可升级、每次提交可自动校验、日志不泄密、接口有最小身份边界。</p>
+<p><b>补全步骤：</b></p>
+<ol><li><b>迁移：</b>第 0 步的幂等 DDL 稳定后引入 Alembic，把第 0 步的最终 schema baseline 成一个 revision；启动只校验版本，不再隐式改表；旧库升级路径写进 README。</li>
+<li><b>CI：</b>单后端工作流 <code>ruff check</code> + <code>pytest -m "not eval"</code> + <code>pytest -m eval</code>；前端 <code>npm ci &amp;&amp; npm run typecheck &amp;&amp; npm run build</code>；缓存 <code>uv</code> 与 <code>npm</code>。</li>
+<li><b>认证：</b>引入 <code>Settings.app_token</code>，<code>Authorization: Bearer</code> 校验依赖；<code>tasks/agent_runs/approvals/memories</code> 增 <code>owner_id</code>（默认单用户常量），查询强制带 owner 过滤，越权返回 404 而非 403；SSE 因 <code>EventSource</code> 不能带头，允许 <code>?token=</code> 并在日志中脱敏。</li>
+<li><b>脱敏：</b>与 ⑪ 共用同一过滤器，覆盖日志、事件、报告三段。</li>
+<li><b>备份：</b>启动时对 SQLite 做一次 <code>VACUUM INTO backup/</code>（保留最近 7 份）。</li></ol>
+<p><b>验收：</b>用旧库文件启动可自动升级到最新结构；无 token 请求返回 401，跨 owner 取他人任务返回 404；CI 在 PR 上绿；日志与报告无明文密钥。</p>
+<p><b>前置：</b>贯穿 ①–⑪，最后收口。</p>
+
+<h3>7.15 执行心法：先闭环，再优化</h3>
+<ul class="check"><li>① 不闭环之前，不要动 ⑥（成本）与 ⑨（RAG）——否则优化的是一条断掉的路。</li><li>② 是 ①③⑧ 的共同地基，宁可先只做「入口 + 拒绝分支」，也不要让新逻辑继续长在节点里。</li><li>④ 建议紧跟 ③：状态机新增的事件类型需要有地方可靠地送达前端，否则状态是对的、界面是空的。</li><li>⑤ 与 ⑪ 都要加列，务必在第 0 步之后、Alembic 之前一次排好字段，避免反复改表。</li><li>⑦ 依赖第 08 章契约，契约未定稿不要写视图；契约一旦定稿，B11 的返工成本最低。</li><li>⑩ 可以最早开始（不依赖代码改动），但阈值定稿要等 ①③ 完成，否则指标测的是残缺流程。</li></ul></section>
+
+<section class="card hero" id="s8"><h2>08｜后端契约方案（详细）</h2>
+<p class="lead">前端要“真接 API”，前提是接口本身稳定、字段语义明确、实时通道可靠。本章把现有 8 个接口、需补齐的 3 个接口、统一事件信封与 SSE 规范全部定下来，作为 B 批次实施的唯一依据。本章只定义契约，不写实现代码。</p>
+
+<h3>8.1 接口总览（现有 + 待补 + 预留）</h3>
+<table><tr><th>方法 / 路径</th><th>状态</th><th>入参</th><th>出参</th><th>前端用途</th></tr>
+<tr><td><code>POST /api/v1/tasks</code></td><td>已有</td><td>body <code>{request}</code>，1–2000 字符</td><td>201 <code>{id, status, result}</code></td><td>提交调查任务</td></tr>
+<tr><td><code>GET /api/v1/tasks</code></td><td><b>待补</b></td><td><code>status? / limit? / offset?</code></td><td><code>{items: TaskListItem[], total: int}</code></td><td>工作台「最近任务」</td></tr>
+<tr><td><code>GET /api/v1/tasks/{id}</code></td><td>已有，<b>需补字段</b></td><td>路径参数</td><td><code>TaskResponse</code></td><td>详情页首屏、刷新</td></tr>
+<tr><td><code>GET /api/v1/tasks/{id}/events</code></td><td>已有，<b>需增强</b></td><td><code>after?</code> 或 <code>Last-Event-ID</code> 头</td><td><code>text/event-stream</code></td><td>实时时间线</td></tr>
+<tr><td><code>GET /api/v1/approvals</code></td><td>已有</td><td><code>status?</code></td><td><code>ApprovalResponse[]</code></td><td>审批中心列表</td></tr>
+<tr><td><code>GET /api/v1/approvals/{id}</code></td><td>已有</td><td>路径参数</td><td><code>ApprovalResponse</code></td><td>审批详情</td></tr>
+<tr><td><code>POST /api/v1/approvals/{id}/decision</code></td><td>已有，<b>需增强</b></td><td><code>{action: "approve" | "reject"}</code></td><td><code>ApprovalResponse</code></td><td>批准 / 拒绝</td></tr>
+<tr><td><code>GET /api/v1/runs/{run_id}</code></td><td>已有</td><td>路径参数</td><td><code>RunReport</code></td><td>成本与耗时卡片</td></tr>
+<tr><td><code>GET /api/v1/system/overview</code></td><td><b>待补</b></td><td>无</td><td><code>SystemOverview</code></td><td>电脑状态总览</td></tr>
+<tr><td><code>POST /api/v1/tasks/{id}/cancel</code></td><td>预留（随 M1）</td><td>无</td><td><code>TaskResponse</code></td><td>停止按钮</td></tr>
+<tr><td><code>POST /api/v1/tasks/{id}/resume</code></td><td>预留（随 M1）</td><td>无</td><td><code>TaskResponse</code></td><td>审批后恢复（修复 P0-1）</td></tr></table>
+<div class="note"><b>原则：</b>前端只依赖上表接口与第 8.6 节事件类型；任何页面不得直接读数据库、不得自己推断任务是否完成。后两个接口在 M1 落地前，前端“停止/恢复”按钮保持禁用并在 tooltip 说明“等待 M1”。</div>
+
+<h3>8.2 任务对象字段变更</h3>
+<table><tr><th>字段</th><th>类型</th><th>现状</th><th>变更</th><th>说明</th></tr>
+<tr><td><code>id</code></td><td>string(UUID)</td><td>有</td><td>不变</td><td>任务 ID</td></tr>
+<tr><td><code>request</code></td><td>string</td><td>仅入库，详情不返回</td><td>详情返回全文；列表截断 120 字符</td><td>列表防拖大</td></tr>
+<tr><td><code>status</code></td><td>string</td><td>pending / completed / failed</td><td>扩展为 6 个状态（见 8.5）</td><td>前端区分运行中与等待审批</td></tr>
+<tr><td><code>result</code></td><td>string \| null</td><td>有</td><td>不变</td><td>最终报告，失败时为错误说明</td></tr>
+<tr><td><code>run_id</code></td><td>string \| null</td><td><b>无</b></td><td>新增</td><td>取对应 <code>AgentRun</code> 最新一条，供成本卡片</td></tr>
+<tr><td><code>created_at</code></td><td>datetime(ISO8601)</td><td>仅入库</td><td>新增返回</td><td>列表排序与展示</td></tr>
+<tr><td><code>finished_at</code></td><td>datetime \| null</td><td>仅入库</td><td>新增返回</td><td>计算耗时</td></tr></table>
+
+<h3>8.3 任务列表接口规格</h3>
+<ul><li>路径：<code>GET /api/v1/tasks?status=completed&amp;limit=20&amp;offset=0</code>；<code>status</code> 可选，<code>limit</code> 默认 20、上限 100，<code>offset</code> 默认 0。</li>
+<li>排序：<code>created_at DESC</code>（同秒时按 <code>id DESC</code> 保证稳定分页）。</li>
+<li>返回示例：</li></ul>
+<pre>{
+  "items": [
+    {
+      "id": "0f3c...",
+      "request": "Docker 起不来，帮我排查",
+      "status": "completed",
+      "run_id": "a71d...",
+      "created_at": "2026-12-18T07:20:11Z",
+      "finished_at": "2026-12-18T07:21:03Z"
+    }
+  ],
+  "total": 12
+}</pre>
+
+<h3>8.4 run_id 获取策略（决定 D1）</h3>
+<p>不给 <code>tasks</code> 表新增 <code>run_id</code> 列，而是在查询时按 <code>task_id</code> 取 <code>agent_runs</code> 中 <code>created_at</code> 最新的一条。原因：SQLite 的 <code>Base.metadata.create_all</code> 不会给旧表补列，加列意味着必须引入迁移或要求删库重建；一次带索引的查询成本可以忽略。列表接口用一次批量查询（按 task_id 集合取每任务最新 run）避免 N+1。</p>
+
+<h3>8.5 任务状态机</h3>
+<table><tr><th>状态</th><th>进入条件</th><th>是否终态</th><th>前端展示</th></tr>
+<tr><td><code>pending</code></td><td>创建任务、后台尚未开始</td><td>否</td><td>灰色「排队中」</td></tr>
+<tr><td><code>running</code></td><td><code>run_agent</code> 入口写入</td><td>否</td><td>蓝色「运行中」+ 动画点</td></tr>
+<tr><td><code>awaiting_approval</code></td><td>命中高风险、产生审批单（随 M1）</td><td>否</td><td>橙色「等待审批」+ 跳转审批</td></tr>
+<tr><td><code>completed</code></td><td>报告生成成功</td><td>是</td><td>绿色「已完成」</td></tr>
+<tr><td><code>failed</code></td><td>异常终止</td><td>是</td><td>红色「失败」+ 错误摘要</td></tr>
+<tr><td><code>cancelled</code></td><td>用户取消（随 M1）</td><td>是</td><td>灰色「已取消」</td></tr></table>
+<p class="muted">本轮只落地 <code>running</code>；<code>awaiting_approval</code> 与 <code>cancelled</code> 在 M1 状态机中生效。前端按上表全量实现，未出现的状态不会破坏渲染。</p>
+
+<h3>8.6 事件契约（前端时间线的唯一数据源）</h3>
+<p>统一信封：<code>{type, seq, at, ...payload}</code>。<code>seq</code> 由事件总线在发布时生成，按任务从 1 单调递增，直接作为 SSE 的 <code>id</code>；<code>at</code> 为 ISO8601 UTC 时间。前端按 <code>seq</code> 去重，允许重复投递。</p>
+<table><tr><th>type</th><th>发布位置</th><th>关键字段</th><th>前端用途</th></tr>
+<tr><td><code>task_started</code></td><td><code>run_agent</code> 入口</td><td>run_id, request</td><td>建立时间线、记录 run_id</td></tr>
+<tr><td><code>skill_loaded</code></td><td>plan 节点</td><td>skill</td><td>显示命中场景</td></tr>
+<tr><td><code>knowledge_loaded</code></td><td>plan 节点</td><td>chunks, memories</td><td>显示知识注入条数</td></tr>
+<tr><td><code>plan_created</code></td><td>plan 节点</td><td>plan[]</td><td>渲染计划清单</td></tr>
+<tr><td><code>step_started</code></td><td>execute 节点</td><td>step, step_index</td><td>高亮当前步骤</td></tr>
+<tr><td><code>tool_called</code></td><td>execute 节点</td><td>tool, args, result(≤2000), is_new</td><td>工具卡（可折叠）</td></tr>
+<tr><td><code>report_created</code></td><td>report 节点（新增）</td><td>report</td><td>提前展示报告主体</td></tr>
+<tr><td><code>approval_required</code></td><td>高风险拦截处（新增）</td><td>approval_id, tool, args, reason</td><td>弹出审批提示、刷新审批数</td></tr>
+<tr><td><code>approval_completed</code></td><td>审批决策接口（新增）</td><td>approval_id, decision, decided_at</td><td>更新审批卡、刷新任务详情</td></tr>
+<tr><td><code>task_completed</code></td><td><code>run_agent</code> 成功收尾</td><td>report, total_tokens</td><td>终态、关闭连接</td></tr>
+<tr><td><code>task_failed</code></td><td><code>run_agent</code> 异常</td><td>error</td><td>终态、展示错误</td></tr>
+<tr><td><code>task_cancelled</code></td><td>取消接口（新增）</td><td>reason</td><td>终态、关闭连接</td></tr></table>
+<div class="note warn"><b>不做流式 token：</b>当前 provider 为非流式调用，<code>token_delta</code> 事件属于后续能力，本方案不引入，避免前端出现“假流式”。</div>
+
+<h3>8.7 SSE 规范</h3>
+<table><tr><th>项</th><th>约定</th></tr>
+<tr><td>连接</td><td><code>GET /api/v1/tasks/{id}/events?after=N</code>；若请求头带 <code>Last-Event-ID</code>，其优先级高于 <code>after</code></td></tr>
+<tr><td>报文</td><td>每条事件三行：<code>id: &lt;seq&gt;</code> + <code>data: &lt;json&gt;</code> + 空行；不发送 <code>event:</code> 行，前端统一走 <code>onmessage</code> 按 <code>data.type</code> 分发</td></tr>
+<tr><td>首帧</td><td><code>retry: 3000</code>，告诉浏览器断线后 3 秒重连</td></tr>
+<tr><td>心跳</td><td>每 15 秒发送注释帧 <code>: keepalive</code>，防止代理断连；前端忽略</td></tr>
+<tr><td>终止</td><td>服务端在 <code>task_completed</code> / <code>task_failed</code> / <code>task_cancelled</code> 后返回，前端收到后主动 <code>close()</code></td></tr>
+<tr><td>续传</td><td><code>after</code> 语义为“返回 seq &gt; after 的事件”；<code>after=0</code> 返回全部历史</td></tr>
+<tr><td>并发</td><td>同一任务允许多个客户端订阅；每个连接独立游标</td></tr>
+<tr><td>缓存</td><td>响应头 <code>Cache-Control: no-cache</code>、<code>X-Accel-Buffering: no</code></td></tr>
+<tr><td>认证（预留）</td><td>EventSource 不支持自定义请求头，后续加鉴权时使用 <code>?token=</code> 查询参数或 cookie</td></tr></table>
+<pre>retry: 3000
+
+id: 1
+data: {"type":"task_started","seq":1,"at":"2026-12-18T07:20:11Z","run_id":"a71d...","request":"Docker 起不来"}
+
+id: 2
+data: {"type":"plan_created","seq":2,"at":"2026-12-18T07:20:19Z","plan":["检查 Docker 服务状态","查看容器日志","检查磁盘空间"]}
+
+: keepalive</pre>
+
+<h3>8.8 审批接口增强</h3>
+<table><tr><th>字段</th><th>类型</th><th>说明</th></tr>
+<tr><td>id</td><td>int</td><td>审批单编号</td></tr>
+<tr><td>run_id</td><td>string</td><td>所属 Run（前端可反查任务）</td></tr>
+<tr><td>tool_name</td><td>string</td><td>将执行的工具</td></tr>
+<tr><td>args_json</td><td>string</td><td>参数快照（前端格式化为键值表展示）</td></tr>
+<tr><td>reason</td><td>string</td><td>为什么要做这件事（模型给出的理由）</td></tr>
+<tr><td>status</td><td>string</td><td>pending / approved / rejected</td></tr>
+<tr><td>decided_at / created_at</td><td>datetime</td><td>决策时间与创建时间</td></tr></table>
+<ul><li>决策接口只接受 <code>action</code>；非 <code>pending</code> 的审批单再次决策返回 <b>409</b>（现状是 400，语义更准确）。</li>
+<li>决策成功后：写 <code>decided_at</code>、推 <code>approval_completed</code> 事件、任务状态回到 <code>running</code> 并触发恢复（恢复逻辑随 M1，接口先预留幂等）。</li>
+<li>M1 将新增 <code>args_hash</code> 与 <code>expires_at</code>：执行前比对参数摘要，不一致直接拒绝（对应 P0-2）。前端不参与校验，只展示摘要。</li></ul>
+
+<h3>8.9 系统概览接口</h3>
+<p><code>GET /api/v1/system/overview</code> 直接调用进程内只读工具（<code>app/tools/readonly.py</code> 已注册的 <code>get_system_metrics</code>、<code>get_disk_usage</code>），<b>不走 MCP</b>，避免每次请求新起子进程。响应做归一化，字段以工具返回为准，下面为示意结构：</p>
+<pre>{
+  "cpu":    { "percent": 37.2 },
+  "memory": { "percent": 61.4 },
+  "disk":   { "path": "C:\\", "percent": 78.1, "free_gb": 102.4 },
+  "collected_at": "2026-12-18T07:20:05Z"
+}</pre>
+<ul><li>前端每 20 秒轮询一次，页面不可见时暂停；<code>collected_at</code> 必须展示，防止把旧数据当实时。</li>
+<li>接口内部对同一请求只采集一次，不叠加缓存；工具级缓存与 P0-6 的 TTL 策略保持独立。</li></ul>
+
+<h3>8.10 CORS 与部署形态</h3>
+<table><tr><th>场景</th><th>访问方式</th><th>要点</th></tr>
+<tr><td>开发</td><td>Vite <code>:5173</code> → 代理 <code>/api</code> 到 <code>:8000</code></td><td>同源访问，SSE 代理需关闭缓冲；仍配置 CORS 作为兜底</td></tr>
+<tr><td>生产</td><td>浏览器直接访问 FastAPI 托管的静态页</td><td>同源，无需 CORS；Vite 构建产物输出到 <code>static/</code></td></tr>
+<tr><td>CORS 白名单</td><td><code>http://localhost:5173</code>、<code>http://127.0.0.1:5173</code></td><td>方法 <code>*</code>、头 <code>*</code>，不带凭证</td></tr></table>
+
+<h3>8.11 通用约定</h3>
+<ul><li>时间统一 ISO8601 UTC（<code>Z</code> 结尾），前端本地化展示；数据库仍存 UTC。</li>
+<li>错误体统一 <code>{"detail": "中文说明"}</code>；状态码：200 正常、201 创建、400 参数/业务错误、404 不存在、409 状态冲突、422 校验失败、500 内部错误。</li>
+<li>JSON 中文不转义（<code>ensure_ascii=False</code>）；<code>result</code> 字段在事件中截断 2000 字符，完整内容以工具调用落库记录为准。</li>
+<li>列表默认分页；任何“全量返回”的接口都需要在文档中显式标注。</li></ul>
+
+<h3>8.12 需要批准的 8 个决定</h3>
+<table><tr><th>编号</th><th>决定</th><th>理由 / 影响</th></tr>
+<tr><td>D1</td><td><code>run_id</code> 查询获取，不给 tasks 加列</td><td>SQLite 旧库无法自动加列，避免迁移风险</td></tr>
+<tr><td>D2</td><td>状态值扩为 6 个，本轮先落地 <code>running</code></td><td>前端需要“运行中”，其余随 M1</td></tr>
+<tr><td>D3</td><td>列表 <code>request</code> 截断 120 字符</td><td>列表轻量，详情返回全文</td></tr>
+<tr><td>D4</td><td>概览接口走本地只读工具</td><td>进程内调用快，避免 MCP 起进程</td></tr>
+<tr><td>D5</td><td>CORS 放行 5173 两个来源</td><td>Vite 开发跨端口</td></tr>
+<tr><td>D6</td><td>Vite <code>outDir=../static</code>，清空重建</td><td>后端与 Docker 零改动，原型被替换</td></tr>
+<tr><td>D7</td><td>依赖仅 vue、vue-router + 构建工具，不引 UI 库与 Pinia</td><td>3 个视图，复用现有 CSS 变量</td></tr>
+<tr><td>D8</td><td>源码在 <code>frontend/</code>，产物进 <code>static/</code></td><td>源码与产物分离，产物需入库</td></tr></table>
+
+<h3>8.13 批次计划（每批十行，逐批报审）</h3>
+<table><tr><th>批次</th><th>文件</th><th>改动</th><th>批数</th><th>验收</th></tr>
+<tr><td>B1</td><td><code>app/api/schemas/task.py</code></td><td>TaskResponse 加 run_id/created_at/finished_at；新增 TaskListItem</td><td>2</td><td>类型检查通过，字段与 7.2 一致</td></tr>
+<tr><td>B2</td><td><code>app/api/routers/tasks.py</code></td><td>新增列表接口；详情补 run_id 与时间字段</td><td>3</td><td><code>GET /tasks</code> 返回分页与 total</td></tr>
+<tr><td>B3</td><td><code>app/agent/loop.py</code></td><td>入口置 <code>running</code>；<code>_finish/_fail</code> 判空</td><td>2</td><td>运行中查询状态为 running</td></tr>
+<tr><td>B4</td><td><code>app/core/events.py</code></td><td>注入 <code>seq</code>/<code>at</code>，<code>get_events</code> 按 seq 过滤</td><td>1</td><td>seq 从 1 递增不重复</td></tr>
+<tr><td>B5</td><td><code>app/api/routers/tasks.py</code></td><td>SSE：retry、Last-Event-ID、15s 心跳、cancelled 终止</td><td>2</td><td>curl 能收到心跳与历史补发</td></tr>
+<tr><td>B6</td><td><code>app/api/routers/approvals.py</code></td><td>决策后推 <code>approval_completed</code>；非 pending 返回 409</td><td>1</td><td>决策后事件出现</td></tr>
+<tr><td>B7</td><td><code>app/api/routers/system.py</code> + <code>schemas/system.py</code></td><td>系统概览接口</td><td>4</td><td>返回 cpu/memory/disk/collected_at</td></tr>
+<tr><td>B8</td><td><code>app/main.py</code></td><td>CORS + 注册 system 路由</td><td>1</td><td>5173 跨端口请求通过</td></tr>
+<tr><td>B9</td><td><code>frontend/</code> 脚手架</td><td>package.json、vite.config、tsconfig、index.html、main.ts、App.vue</td><td>5</td><td><code>npm run build</code> 产出到 static/</td></tr>
+<tr><td>B10</td><td><code>frontend/src/api.ts / sse.ts / types.ts</code></td><td>接口与事件封装</td><td>5</td><td>类型覆盖 8.1 与 8.6 全部字段</td></tr>
+<tr><td>B11</td><td><code>frontend/src/views/*</code></td><td>工作台、任务详情、审批中心、成本卡片</td><td>约 20</td><td>见 9.16 验收标准</td></tr></table>
+</section>
+
+<section class="card hero" id="s9"><h2>09｜前端接入方案（详细）</h2>
+<p class="lead">结论：采用 <b>Vite + Vue 3 + TypeScript</b>（方案 B）。源码独立在 <code>frontend/</code>，构建产物直接输出到 <code>static/</code>，后端一行不改；开发期用 Vite 代理访问 <code>:8000</code>。不引入 UI 组件库与 Pinia，用 3 个视图 + 组合式函数覆盖当前需求。</p>
+
+<h3>9.1 选型对比与结论</h3>
+<table><tr><th>方案</th><th>依赖</th><th>托管</th><th>可维护性</th><th>结论</th></tr>
+<tr><td>A 原生增强</td><td>无</td><td>FastAPI 直接托管</td><td>弱（DOM 手写）</td><td>备选，页面扩张后需重写</td></tr>
+<tr><td><b>B Vite + Vue3 + TS</b></td><td>node 工具链 + Vue</td><td>构建进 static/</td><td>强</td><td><b>采用</b></td></tr>
+<tr><td>C Vite + React + Antd</td><td>node 工具链 + React + UI 库</td><td>构建进 static/</td><td>强</td><td>与 B 同级，但视觉需重新对齐现有设计</td></tr></table>
+<p>选择 B 的理由：现有 docs 与原型是手写 CSS 的克制风格，Vue 单文件组件最容易复用；TypeScript 能把 7.1/7.6 的契约变成编译期约束；不引 UI 库可以避免“组件库风格”覆盖掉现有视觉，也减少依赖审批成本。</p>
+
+<h3>9.2 依赖清单</h3>
+<table><tr><th>包</th><th>范围</th><th>用途</th></tr>
+<tr><td><code>vue</code></td><td>dependencies</td><td>视图与响应式</td></tr>
+<tr><td><code>vue-router</code></td><td>dependencies</td><td>三个视图的路由</td></tr>
+<tr><td><code>vite</code></td><td>devDependencies</td><td>开发服务器与构建</td></tr>
+<tr><td><code>@vitejs/plugin-vue</code></td><td>devDependencies</td><td>SFC 编译</td></tr>
+<tr><td><code>typescript</code> / <code>vue-tsc</code></td><td>devDependencies</td><td>类型检查</td></tr></table>
+<p class="muted">版本在安装时由 npm 与 lockfile 锁定，文档不写死版本号；不引入 axios（<code>fetch</code> 足够）、不引入 dayjs（用 <code>Intl.DateTimeFormat</code>）、不引入状态库。</p>
+
+<h3>9.3 目录结构</h3>
+<pre>frontend/
+├── index.html                # Vite 入口
+├── package.json
+├── vite.config.ts            # proxy /api、outDir ../static
+├── tsconfig.json
+└── src/
+    ├── main.ts               # 挂载应用与路由
+    ├── App.vue               # 壳层：侧边导航 + 路由出口
+    ├── api.ts                # fetch 封装：tasks / approvals / runs / overview
+    ├── sse.ts                # useTaskStream：EventSource + 断线续传
+    ├── types.ts              # 与后端契约一一对应的 interface
+    ├── format.ts             # 时间、耗时、Token、字节格式化
+    ├── styles.css            # CSS 变量与基础样式（对齐 docs 视觉）
+    └── views/
+        ├── Dashboard.vue     # 工作台：提交任务 + 最近任务 + 系统概览
+        ├── TaskDetail.vue    # 三栏：时间线 / 过程 / 证据与成本
+        ├── Approvals.vue     # 审批中心
+        └── components/
+            ├── PlanList.vue
+            ├── ToolCard.vue
+            ├── EvidenceCard.vue
+            ├── ApprovalCard.vue
+            ├── StatusBadge.vue
+            ├── CostCard.vue
+            └── SystemOverview.vue</pre>
+
+<h3>9.4 构建与开发配置要点</h3>
+<table><tr><th>项</th><th>设置</th><th>原因</th></tr>
+<tr><td><code>server.proxy['/api']</code></td><td><code>http://127.0.0.1:8000</code></td><td>开发期同源，避免 CORS 与 SSE 跨域缓冲问题</td></tr>
+<tr><td><code>build.outDir</code></td><td><code>../static</code></td><td>产物直接覆盖后端静态目录，<code>main.py</code> 不改</td></tr>
+<tr><td><code>build.emptyOutDir</code></td><td><code>true</code></td><td>替换旧原型，避免残留文件</td></tr>
+<tr><td><code>base</code></td><td><code>/</code></td><td>同源根路径部署</td></tr>
+<tr><td>脚本</td><td><code>dev</code> / <code>build</code> / <code>preview</code> / <code>typecheck</code></td><td>类型检查独立可跑，便于 CI</td></tr>
+<tr><td>tsconfig</td><td><code>strict: true</code>，<code>noUnusedLocals: true</code></td><td>契约字段缺失直接报错</td></tr></table>
+
+<h3>9.5 路由与页面</h3>
+<table><tr><th>路径</th><th>视图</th><th>数据来源</th><th>主要交互</th></tr>
+<tr><td><code>/</code></td><td>Dashboard</td><td><code>GET /tasks</code>、<code>GET /system/overview</code>、<code>POST /tasks</code></td><td>输入问题、提交、查看最近任务与电脑状态</td></tr>
+<tr><td><code>/tasks/:id</code></td><td>TaskDetail</td><td><code>GET /tasks/{id}</code> + SSE + <code>GET /runs/{run_id}</code></td><td>实时时间线、证据、报告、成本</td></tr>
+<tr><td><code>/approvals</code></td><td>Approvals</td><td><code>GET /approvals?status=pending</code></td><td>查看参数与风险、批准/拒绝</td></tr>
+<tr><td><code>/approvals/:id</code></td><td>Approvals（详情抽屉）</td><td><code>GET /approvals/{id}</code></td><td>深链接到单条审批</td></tr></table>
+
+<h3>9.6 页面布局</h3>
+<ul><li><b>工作台</b>：左侧 60% 为输入框 + 最近任务表格（状态徽标、耗时、查看详情）；右侧 40% 为系统概览卡片（CPU/内存/磁盘 + 采集时间）。</li>
+<li><b>任务详情</b>：严格按前端设计方案的“左侧执行时间线 + 中间任务过程 + 右侧证据与状态”三栏。左栏是事件流（步骤、工具、审批、终态）；中栏是当前步骤与工具输出；右栏是证据列表、报告摘要、成本卡片。</li>
+<li><b>审批中心</b>：列表按创建时间倒序，pending 置顶；点击展开抽屉，展示“将做什么 / 参数摘要 / 影响 / 风险 / 为什么 / 如何恢复”，底部固定批准与拒绝按钮。</li></ul>
+
+<h3>9.7 组件职责</h3>
+<table><tr><th>组件</th><th>职责</th><th>关键 props</th></tr>
+<tr><td>StatusBadge</td><td>状态到文案与颜色的唯一映射</td><td><code>status</code></td></tr>
+<tr><td>PlanList</td><td>计划步骤清单，标注当前与已完成</td><td><code>plan</code>、<code>currentIndex</code></td></tr>
+<tr><td>ToolCard</td><td>工具名、参数、结果摘要、是否新执行、耗时</td><td><code>event</code></td></tr>
+<tr><td>EvidenceCard</td><td>证据来源、采集时间、原始结果折叠</td><td><code>evidence</code></td></tr>
+<tr><td>ApprovalCard</td><td>参数键值表、风险、理由、批准/拒绝</td><td><code>approval</code>、<code>@decide</code></td></tr>
+<tr><td>CostCard</td><td>LLM 次数、Token、按节点耗时、成本、失败点</td><td><code>report</code></td></tr>
+<tr><td>SystemOverview</td><td>三项指标 + 采集时间 + 刷新</td><td><code>overview</code></td></tr></table>
+
+<h3>9.8 数据层设计</h3>
+<ul><li><code>api.ts</code>：统一 <code>request&lt;T&gt;()</code> 封装，负责 JSON 解析、错误体 <code>detail</code> 提取、4xx/5xx 提示；导出 <code>createTask</code>、<code>listTasks</code>、<code>getTask</code>、<code>listApprovals</code>、<code>decideApproval</code>、<code>getRunReport</code>、<code>getOverview</code>。</li>
+<li><code>sse.ts</code>：<code>useTaskStream(taskId)</code> 返回 <code>events</code>、<code>status</code>、<code>lastSeq</code>、<code>restart()</code>；内部维护 EventSource 生命周期与去重。</li>
+<li>不使用 Pinia：状态只在单个视图内使用；跨视图共享仅“当前任务 ID”与“待审批数量”，用 <code>provide/inject</code> 或路由参数即可。</li>
+<li><code>types.ts</code> 与后端契约同步维护：字段改名必须先改契约文档，再改类型，再改视图。</li></ul>
+
+<h3>9.9 SSE 客户端规范</h3>
+<pre>// 要点：以 seq 为游标，终态主动关闭，切任务先解绑
+const es = new EventSource(`/api/v1/tasks/${id}/events?after=${lastSeq}`)
+es.onmessage = (e) =&gt; {
+  const evt = JSON.parse(e.data)
+  if (evt.seq &lt;= lastSeq) return        // 去重
+  lastSeq = evt.seq
+  if (TERMINAL.has(evt.type)) { es.close(); refreshDetail() }
+  handle(evt)
+}</pre>
+<ul><li>断线：浏览器自动按 <code>retry</code> 重连，重连 URL 仍带最新 <code>lastSeq</code>；重连前先拉一次 <code>GET /tasks/{id}</code> 兜底状态。</li>
+<li>切任务/离开页面：调用 <code>close()</code> 并在 <code>onUnmounted</code> 解绑，避免多连接。</li>
+<li>页面重新可见时：若连接被浏览器休眠关闭，重新 <code>restart()</code> 并从 <code>lastSeq</code> 续传。</li>
+<li>历史回放：进入详情先订阅（<code>after=0</code> 可拿全量历史），不必额外落一个事件查询接口。</li></ul>
+
+<h3>9.10 状态与空态映射</h3>
+<table><tr><th>场景</th><th>UI 表现</th></tr>
+<tr><td>任务 pending</td><td>徽标「排队中」，禁用停止按钮</td></tr>
+<tr><td>任务 running</td><td>徽标「运行中」，时间线尾部显示脉冲点</td></tr>
+<tr><td>任务 awaiting_approval</td><td>徽标「等待审批」，顶部提示条跳转审批中心</td></tr>
+<tr><td>任务 completed</td><td>展示报告全文 + 成本卡片，按钮变为「重新发起」</td></tr>
+<tr><td>任务 failed</td><td>展示错误摘要与失败节点，报告区留空并说明原因</td></tr>
+<tr><td>无任务</td><td>空态插画 + 「描述你遇到的问题」引导</td></tr>
+<tr><td>接口错误</td><td>顶部红色提示条，保留已有数据，不清空页面</td></tr></table>
+
+<h3>9.11 交互细节</h3>
+<ul><li>提交任务：输入框 <code>textarea</code>（1–2000 字符），Ctrl+Enter 提交；提交后立即跳转详情页并用 SSE 渲染，不做假进度条。</li>
+<li>计划与步骤：<code>plan_created</code> 渲染清单；<code>step_started</code> 高亮当前项；步骤完成后打勾，依据 <code>tool_called</code> 与下一步事件推断，不额外造接口。</li>
+<li>工具卡：默认展示工具名与一行结果摘要，点击展开完整参数与结果；<code>is_new=false</code> 标注「缓存命中」。</li>
+<li>证据：按来源分组，展示采集时间；报告结论与证据通过工具名关联，点击可定位。</li>
+<li>审批卡：参数用键值表展示（不在前端做美化省略），风险与影响必须可读；批准/拒绝后禁用按钮并等待 <code>approval_completed</code>，避免重复提交。</li>
+<li>停止按钮：M1 落地前禁用并 tooltip 说明；落地后调用 <code>POST /tasks/{id}/cancel</code>。</li></ul>
+
+<h3>9.12 成本卡片字段映射</h3>
+<table><tr><th>展示项</th><th>数据来源</th></tr>
+<tr><td>模型 / 状态</td><td><code>report.model</code>、<code>report.status</code></td></tr>
+<tr><td>调用次数 / 总耗时</td><td><code>report.llm.calls</code>、<code>report.llm.duration_ms</code></td></tr>
+<tr><td>Token / 成本</td><td><code>report.llm.tokens</code>、<code>report.cost_yuan</code></td></tr>
+<tr><td>按节点耗时条</td><td><code>report.llm.by_node</code>（plan/execute/report）</td></tr>
+<tr><td>工具调用次数 / 耗时</td><td><code>report.tools.calls</code>、<code>report.tools.duration_ms</code></td></tr>
+<tr><td>失败点</td><td><code>report.failures[]</code>（按 layer 分组）</td></tr></table>
+
+<h3>9.13 样式体系</h3>
+<ul><li>沿用 docs 现有变量：<code>--bg/#f3f6f8</code>、<code>--paper</code>、<code>--ink/#17232d</code>、<code>--muted/#647482</code>、<code>--line/#dce4e9</code>、<code>--teal/#087f75</code>、<code>--amber/#9a620d</code>、<code>--red/#a83232</code>，保证与设计方案视觉一致。</li>
+<li>布局：内容最大宽度 1180px，三栏 <code>grid-template-columns: 240px 1fr 320px</code>；<code>&lt;900px</code> 折叠为单栏并保留时间线。</li>
+<li>信息密度：表格行高紧凑、等宽字体展示参数与 JSON、状态色仅用于徽标与边框，避免整屏着色。</li>
+<li>可访问性：审批按钮有明确文案（「批准执行」「拒绝」），不使用仅图标按钮；颜色对比度满足 AA。</li></ul>
+
+<h3>9.14 安全与脱敏</h3>
+<ul><li>前端不做任何权限判定；隐藏按钮只是体验优化，真正校验在后端 Harness。</li>
+<li>审批卡完整展示参数快照，不允许前端“简化”成易误解的摘要。</li>
+<li>展示工具结果时对疑似密钥、token、密码字段做前端二次脱敏（保守替换为 <code>***</code>），后端仍须做一次脱敏（P1-8）。</li>
+<li>不使用 <code>v-html</code> 渲染模型输出，统一按纯文本 + 换行处理，防止注入。</li></ul>
+
+<h3>9.15 页面元素与接口映射</h3>
+<table><tr><th>页面元素</th><th>数据来源</th></tr>
+<tr><td>最近任务表格</td><td><code>GET /tasks?limit=20</code></td></tr>
+<tr><td>任务状态徽标</td><td>任务对象 <code>status</code> + <code>task_cancelled</code> 事件</td></tr>
+<tr><td>系统概览三卡</td><td><code>GET /system/overview</code>（20 秒轮询）</td></tr>
+<tr><td>时间线</td><td>SSE 全部 12 类事件</td></tr>
+<tr><td>证据列表</td><td><code>tool_called.result</code> + 详情 <code>GET /tasks/{id}</code></td></tr>
+<tr><td>报告正文</td><td><code>report_created.report</code> 或任务 <code>result</code></td></tr>
+<tr><td>成本卡片</td><td><code>GET /runs/{run_id}</code>（run_id 来自任务对象）</td></tr>
+<tr><td>待审批数量</td><td><code>GET /approvals?status=pending</code> + <code>approval_required</code> 事件</td></tr></table>
+
+<h3>9.16 前端验收标准</h3>
+<ul class="check"><li>提交任务后无需刷新，时间线在 2 秒内出现 <code>task_started</code>。</li><li>计划、步骤、工具、证据、报告按顺序出现，且与后端事件一一对应。</li><li>断网 10 秒后恢复，时间线不重复、不丢事件，最终状态与 <code>GET /tasks/{id}</code> 一致。</li><li>任务完成后自动关闭 SSE，页面不再有活跃连接。</li><li>审批中心能正确展示参数摘要、风险与理由；批准后卡片状态更新且任务详情自动刷新。</li><li>成本卡片数字与 <code>GET /runs/{run_id}</code> 完全一致。</li><li>系统概览显示采集时间，超过 60 秒未刷新有「数据较旧」提示。</li><li>无任务、接口失败、任务失败三种空态与错误态均有明确文案。</li><li><code>npm run typecheck</code> 与 <code>npm run build</code> 无错误，产物落在 <code>static/</code>。</li><li>浏览器直接访问 <code>:8000</code> 可用完整流程（不依赖 Vite 开发服务器）。</li></ul>
+
+<h3>9.17 开发与构建流程</h3>
+<pre># 首次
+cd frontend
+npm install
+# 开发（后端另开终端 uvicorn app.main:app --reload）
+npm run dev            # http://localhost:5173，/api 代理到 :8000
+# 类型与构建
+npm run typecheck
+npm run build          # 产物写入 ../static
+# 生产验证
+uvicorn app.main:app   # 打开 http://127.0.0.1:8000</pre>
+<div class="note"><b>前置条件：</b>需要 Node.js 与 npm。若机器未安装，安装属于独立依赖决定，需先报审再执行。</div>
+</section>
+
+<section class="card" id="s10"><h2>10｜实施路线（按批次推进，每批十行一审批）</h2>
+<p class="lead">按“先闭环、再治理、后优化、最后工程化”排序。每个里程碑都必须可演示，且不破坏已验收的 V1–V8 行为。后端契约与前端接入见第 08、09 章。</p>
+
+<div class="phase"><h3>M1｜审批闭环与正确性修复 <span class="tag">对应 P0-1 ~ P0-6</span></h3>
+<div class="goal">验收：高风险工具能“暂停 → 审批 → 恢复 → 执行 → 验证”，参数不可被替换。</div>
+<ul><li>建 Harness 骨架与 Approval 的 args_hash/expires_at（P1-1 的最小切口）。</li>
+<li>工作流加 approval 节点与 interrupt，API 加 resume / cancel。</li>
+<li>计划解析抽公共函数，修空指针与缓存 TTL。</li></ul></div>
+
+<div class="phase"><h3>M2｜可感知与可追溯 <span class="tag">对应 P1-4、P1-5、P1-8</span></h3>
+<div class="goal">验收：刷新/重启后事件可续传；报告带知识来源；Run 能解释耗时构成。</div>
+<ul><li>run_events 落库 + Last-Event-ID + 审批事件 + 心跳。</li>
+<li>rag_context 进报告；新增检索与工具 Span 记录、版本号、脱敏。</li></ul></div>
+
+<div class="phase"><h3>M3｜成本与质量 <span class="tag">对应 P2-1 ~ P2-5、P1-6、P1-7</span></h3>
+<div class="goal">验收：单任务成本与 report 耗时显著下降，评测场景 ≥ 8 且接入 CI。</div>
+<ul><li>证据摘要器、embedding 懒加载、增量索引与混合检索。</li>
+<li>Memory 准入与冲突处理；评测场景与断言扩充；预算三重上限。</li></ul></div>
+
+<div class="phase"><h3>M4｜工程化与前端闭环 <span class="tag">对应 P3-1 ~ P3-5、P1-9</span></h3>
+<div class="goal">验收：浏览器完成一次完整调查与审批；容器重启数据不丢；CI 全绿。</div>
+<ul><li>Application/Domain 分层、认证与 owner 隔离、Alembic、CI。</li>
+<li>最小工作台接 SSE；文档编号统一。</li></ul></div>
+
+<h3>里程碑与批次的对应关系</h3>
+<table><tr><th>阶段</th><th>批次</th><th>交付物</th><th>支撑里程碑</th></tr>
+<tr><td>契约先行</td><td>B1–B8</td><td>接口字段、列表接口、状态机，事件信封与 SSE、审批事件、系统概览、CORS</td><td>M2 可感知与可追溯；同时为 M1 的审批推送打底</td></tr>
+<tr><td>前端骨架</td><td>B9–B10</td><td>Vite 工程、类型定义、API 与 SSE 封装</td><td>M4 工作台（先可运行，不追求完整视觉）</td></tr>
+<tr><td>前端视图</td><td>B11</td><td>工作台、任务详情三栏、审批中心、成本卡片</td><td>M4</td></tr>
+<tr><td>审批闭环</td><td>随 M1 单独报审</td><td>Harness 抽取、args_hash、interrupt/resume、cancel</td><td>M1（依赖 B1–B6 的字段与事件）</td></tr>
+<tr><td>质量与成本</td><td>随 M3 单独报审</td><td>证据摘要、embedding 懒加载、增量索引、记忆准入、评测扩充</td><td>M3</td></tr></table>
+<p class="muted">顺序约束：B 批次全部完成后再写视图（B11），避免对着会变的字段返工；M1 的恢复能力可以与 B 批次并行，但接口字段以第 08 章为准。</p>
+
+<div class="note warn"><b>推进纪律（AGENTS.md）：</b>每个文件新建、字段新增、依赖引入都先说明获得批准；每 10 行代码一批报审；审批通过后写入并逐行记录到 <code>docs/流程日志.txt</code>；被拒时按意见调整后重新报审。</div></section>
+
+<section class="card" id="s11"><h2>11｜验收清单</h2>
+<h3>M1</h3>
+<ul class="check"><li>高风险请求→awaiting_approval→approve→同 Run 内真实执行一次。</li><li>审批参数与执行参数不一致时被拒绝并留痕。</li><li>同工具重复请求只生成一张 pending 审批单，无 MultipleResultsFound。</li><li>计划解析对三种输出格式均得到 3–6 步，失败有事件记录。</li><li>只读工具缓存按 TTL 失效，报告标注采集时间。</li></ul>
+<h3>M2</h3>
+<ul class="check"><li>服务重启后 Last-Event-ID 续传不丢事件。</li><li>审批状态变化推送 approval_required / approval_completed。</li><li>报告含手册来源引用，可回溯到 chunk。</li><li>Run 报告展示 by_node / by_tool / by_rag 耗时与版本号。</li><li>日志与事件无明文密钥。</li></ul>
+<h3>M3</h3>
+<ul class="check"><li>report 输入 Token 下降 ≥ 50%，评测质量不回退。</li><li>未变手册不重复 embedding；RAG Recall@3 有提升。</li><li>candidate 记忆不参与召回；冲突记忆保留历史。</li><li>评测场景 ≥ 8，越权调用率为 0，CI 全绿。</li><li>三重预算（Token/调用数/时长）均能安全收口。</li></ul>
+<h3>M4</h3>
+<ul class="check"><li>无 token 返回 401；跨 owner 查询返回 404。</li><li>Alembic 迁移可在旧库上成功执行。</li><li>容器重启后任务与 checkpoint 不丢。</li><li>浏览器完成一次含审批的端到端调查。</li><li>文档中 V/F 编号语义唯一。</li></ul>
+<h3>契约（B1–B8）</h3>
+<ul class="check"><li><code>GET /tasks</code> 返回分页、total 与 run_id；详情含 created_at/finished_at。</li><li>运行中任务查询状态为 <code>running</code>，终态正确落库。</li><li>事件 seq 单调递增，<code>after</code> 与 Last-Event-ID 均能续传。</li><li>curl 订阅 30 秒能收到至少一次心跳 <code>: keepalive</code>。</li><li>审批决策后收到 <code>approval_completed</code>；重复决策返回 409。</li><li><code>GET /system/overview</code> 返回三项指标与 <code>collected_at</code>。</li><li>从 5173 跨端口可正常调用全部接口。</li></ul>
+<h3>前端（B9–B11）</h3>
+<ul class="check"><li><code>npm run typecheck</code> 与 <code>npm run build</code> 零错误，产物在 <code>static/</code>。</li><li>提交任务后 2 秒内出现时间线首条事件。</li><li>断网恢复后事件不重复不丢失，最终状态与详情接口一致。</li><li>任务完成自动关闭 SSE，无残留连接。</li><li>审批卡展示参数摘要、风险与理由，批准后自动刷新任务。</li><li>成本卡片与 <code>GET /runs/{run_id}</code> 数字一致。</li><li>空态、错误态、失败态均有文案，不出现白屏。</li><li>直接访问 <code>:8000</code> 可完成完整流程，不依赖 Vite 开发服务器。</li></ul></section>
+
+<section class="card" id="s12"><h2>12｜边界：本方案不改变的项目原则</h2>
+<div class="note danger"><b>安全底线不变：</b>不向模型暴露任意命令执行能力；不自动删除用户文件；不修改注册表、防火墙、驱动、启动项；不绕过 UAC；不把“请谨慎操作”当作安全机制。</div>
+<ul><li>首版仍以只读调查为主，写操作只在白名单 + 审批 + 幂等键齐备时开放。</li><li>不引入微服务拆分；MCP 仍作为独立进程，但需本地 Harness 二次校验。</li><li>不为了“更像 Agent”引入自由循环；固定流程继续用 Workflow。</li><li>不新增未经评测验证的模型路由策略。</li></ul></section>
+
+<section class="card" id="s13"><h2>13｜问题索引：编号 → 代码位置</h2>
+<table><tr><th>编号</th><th>问题</th><th>主要位置</th><th>里程碑</th></tr>
+<tr><td>P0-1</td><td>审批后无法继续执行</td><td><code>app/agent/graph/nodes.py</code> 139–166、100–103</td><td>M1</td></tr>
+<tr><td>P0-2</td><td>审批未绑定参数摘要</td><td><code>nodes.py</code> 141–147、<code>db/models.py</code> 61–71</td><td>M1</td></tr>
+<tr><td>P0-3</td><td>多审批单崩溃</td><td><code>nodes.py</code> 148–155</td><td>M1</td></tr>
+<tr><td>P0-4</td><td>计划解析无兜底</td><td><code>nodes.py</code> 207–215</td><td>M1</td></tr>
+<tr><td>P0-5</td><td>失败收尾空指针</td><td><code>app/agent/loop.py</code> 65–74</td><td>M1</td></tr>
+<tr><td>P0-6</td><td>工具缓存无失效</td><td><code>nodes.py</code> 167–178</td><td>M1</td></tr>
+<tr><td>P1-1</td><td>Harness 未独立成层</td><td><code>nodes.py</code> 129–204、<code>tools/registry.py</code></td><td>M1</td></tr>
+<tr><td>P1-2</td><td>Runtime 状态机与预算</td><td><code>nodes.py</code> 23/76、<code>core/config.py</code></td><td>M1</td></tr>
+<tr><td>P1-3</td><td>Checkpoint 未用于恢复</td><td><code>graph/workflow.py</code> 26–28、<code>loop.py</code> 26–39</td><td>M1</td></tr>
+<tr><td>P1-4</td><td>SSE 不持久</td><td><code>core/events.py</code>、<code>routers/tasks.py</code> 36–53</td><td>M2</td></tr>
+<tr><td>P1-5</td><td>引用不进报告</td><td><code>nodes.py</code> 33–52、109–126</td><td>M2</td></tr>
+<tr><td>P1-6</td><td>Memory 无准入</td><td><code>memory/store.py</code>、<code>db/models.py</code> 85–94</td><td>M3</td></tr>
+<tr><td>P1-7</td><td>评测不足</td><td><code>tests/test_eval.py</code>、<code>tests/eval/scenarios/</code></td><td>M3</td></tr>
+<tr><td>P1-8</td><td>观测缺 RAG 与版本</td><td><code>core/trace.py</code>、<code>routers/runs.py</code></td><td>M2</td></tr>
+<tr><td>P1-9</td><td>缺 Application/Domain</td><td>全局结构（新增目录）</td><td>M4</td></tr>
+<tr><td>P2-1</td><td>报告全量证据</td><td><code>nodes.py</code> 111–113</td><td>M3</td></tr>
+<tr><td>P2-2</td><td>embedding 提前加载</td><td><code>rag/embedder.py</code></td><td>M3</td></tr>
+<tr><td>P2-3</td><td>索引全量重建</td><td><code>rag/pipeline.py</code>、<code>rag/store.py</code></td><td>M3</td></tr>
+<tr><td>P2-4</td><td>MCP 每调一次新起进程</td><td><code>mcp/client.py</code> 16–33</td><td>M3</td></tr>
+<tr><td>P2-5</td><td>成本治理未落地</td><td><code>core/config.py</code>、<code>nodes.py</code></td><td>M3</td></tr>
+<tr><td>P3-1</td><td>无认证与 owner</td><td><code>api/</code>、<code>db/models.py</code></td><td>M4</td></tr>
+<tr><td>P3-2</td><td>无迁移与 CI</td><td><code>main.py</code>、仓库根</td><td>M4</td></tr>
+<tr><td>P3-3</td><td>Docker 路径耦合</td><td><code>Dockerfile</code>、<code>docker-compose.yml</code></td><td>M4</td></tr>
+<tr><td>P3-4</td><td>前端未接后端</td><td><code>static/</code></td><td>M4</td></tr>
+<tr><td>P3-5</td><td>编号与结构不一致</td><td><code>docs/</code>、<code>graph/state.py</code></td><td>M4</td></tr></table>
+<p class="muted">说明：行号对应当前仓库版本；实施过程中若文件被改动，以函数名与小节标题为准定位。接口契约与批次分别见 8.13 与 9.16；P1-4、P2-5 等的详细改法见 08、09 章，差距补全顺序见第 07 章。</p></section>
+
+</main></div><footer>AegisFlow V9 优化方案 · 基于 V1–V8 交付物与四份设计文档的差距分析</footer>
+</body></html>

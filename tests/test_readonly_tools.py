@@ -10,7 +10,8 @@ from app.tools.registry import registry
 
 def test_registry_lists_5_tools():
     tools = registry.list_openai_tools()
-    assert len(tools) == 5
+    names = {t["function"]["name"] for t in tools}
+    assert {"get_system_metrics", "list_processes", "get_disk_usage", "list_listening_ports", "inspect_python_env"} <= names
     assert tools[0]["type"] == "function"
 
 

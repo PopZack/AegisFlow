@@ -1,16 +1,16 @@
-import hashlib
 import json
 import logging
 import time
 
-from sqlalchemy import select
+from langgraph.types import interrupt
 
 from app.agent.graph.state import GraphState
+from app.agent.harness.guard import execute
 from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT
 from app.core.config import settings
 from app.core.events import bus
 from app.db.database import SessionLocal
-from app.db.models import Approval, Evidence, ToolCall
+from app.db.models import Task
 from app.llm.provider import chat
 from app.memory.store import recall
 from app.rag.embedder import embed
@@ -19,8 +19,6 @@ from app.skills import match_skill
 from app.tools.registry import registry
 
 logger = logging.getLogger(__name__)
-
-MAX_CALLS_PER_STEP = 3
 
 
 def plan_node(state: GraphState) -> dict:
@@ -50,7 +48,7 @@ def plan_node(state: GraphState) -> dict:
             {"role": "user", "content": state["request"]},
         ], node="plan",
     )
-    plan = _parse_plan(response.choices[0].message.content)
+    plan = _parse_plan(response.choices[0].message.content)[: settings.agent_max_steps]
     bus.publish(state["task_id"], {"type": "plan_created", "plan": plan})
     return {
         "plan": plan,
@@ -63,6 +61,15 @@ def plan_node(state: GraphState) -> dict:
 
 def execute_node(state: GraphState) -> dict:
     """执行节点：执行当前计划步骤，受限 ReAct 调工具。"""
+    with SessionLocal() as session:
+        task = session.get(Task, state["task_id"])
+        if task is not None and task.cancel_requested:
+            return {"cancelled": True}
+    elapsed = time.time() - state["started_at"]
+    if state["total_tokens"] >= settings.token_budget or elapsed > settings.agent_max_seconds:
+        logger.warning("预算耗尽：token=%d，耗时=%.0fs", state["total_tokens"], elapsed)
+        bus.publish(state["task_id"], {"type": "budget_exhausted", "tokens": state["total_tokens"], "seconds": elapsed})
+        return {"budget_exhausted": True}
     step = state["plan"][state["step_index"]]
     bus.publish(state["task_id"], {"type": "step_started", "step": step, "step_index": state["step_index"]})
     tools = registry.list_openai_tools()
@@ -72,7 +79,7 @@ def execute_node(state: GraphState) -> dict:
     ]
     evidence = list(state["evidence"])
     total_tokens = state["total_tokens"]
-    for _ in range(MAX_CALLS_PER_STEP):
+    for _ in range(settings.agent_max_calls_per_step):
         if total_tokens >= settings.token_budget:
             break
         response = chat(messages, tools, node="execute")
@@ -82,8 +89,22 @@ def execute_node(state: GraphState) -> dict:
             break
         messages.append(message.model_dump())
         new_evidence = 0
+        rejected = False
         for tool_call in message.tool_calls:
             result, is_new = _execute_tool(state["run_id"], tool_call)
+            parsed = json.loads(result)
+            if isinstance(parsed, dict) and parsed.get("code") == "needs_approval":
+                bus.publish(state["task_id"], {
+                    "type": "approval_required",
+                    "tool": tool_call.function.name,
+                    "args": tool_call.function.arguments,
+                })
+                decision = interrupt({"tool": tool_call.function.name, "args": tool_call.function.arguments})
+                if decision != "approved":
+                    result = json.dumps({"error": "人工审批拒绝该工具调用", "code": "approval_rejected"}, ensure_ascii=False)
+                    rejected = True
+            if isinstance(parsed, dict) and parsed.get("code") == "approval_rejected":
+                rejected = True
             bus.publish(state["task_id"], {
                 "type": "tool_called",
                 "tool": tool_call.function.name,
@@ -97,7 +118,7 @@ def execute_node(state: GraphState) -> dict:
             messages.append(
                 {"role": "tool", "tool_call_id": tool_call.id, "content": result}
             )
-        if new_evidence == 0:
+        if new_evidence == 0 and not rejected:
             break
     return {
         "step_index": state["step_index"] + 1,
@@ -107,10 +128,16 @@ def execute_node(state: GraphState) -> dict:
 
 
 def report_node(state: GraphState) -> dict:
-    """报告节点：基于全部证据生成最终报告。"""
+    """报告节点：基于全部证据生成最终报告；预算耗尽时降级拼接。"""
     evidence_text = "\n".join(
         f"- [{e['tool']}] {e['result']}" for e in state["evidence"]
     )
+    if state.get("cancelled"):
+        report = f"【因用户取消终止】已采集证据如下：\n{evidence_text or '（无证据）'}"
+        return {"report": report, "total_tokens": state["total_tokens"]}
+    if state.get("budget_exhausted") or state["total_tokens"] >= settings.token_budget:
+        report = f"【因预算终止】已采集证据如下：\n{evidence_text or '（无证据）'}"
+        return {"report": report, "total_tokens": state["total_tokens"]}
     response = chat(
         [
             {"role": "system", "content": REPORT_PROMPT},
@@ -127,81 +154,8 @@ def report_node(state: GraphState) -> dict:
 
 
 def _execute_tool(run_id: str, tool_call) -> tuple[str, bool]:
-    """执行工具并落库，返回 (结果JSON, 是否新执行)。"""
-    name = tool_call.function.name
-    args = json.loads(tool_call.function.arguments)
-    tool = registry.get(name)
-    if tool is None:
-        return json.dumps({"error": f"未知工具: {name}"}, ensure_ascii=False), False
-    error = registry.validate_args(name, args)
-    if error:
-        return json.dumps({"error": f"参数校验失败: {error}"}, ensure_ascii=False), False
-    if tool.risk_level == "high":
-        with SessionLocal() as session:
-            approved = session.execute(
-                select(Approval).where(
-                    Approval.run_id == run_id,
-                    Approval.tool_name == name,
-                    Approval.status == "approved",
-                )
-            ).scalar_one_or_none()
-            if approved is None:
-                pending = session.execute(
-                    select(Approval).where(
-                        Approval.run_id == run_id,
-                        Approval.tool_name == name,
-                        Approval.status == "pending",
-                    )
-                ).scalar_one_or_none()
-                if pending is None:
-                    session.add(
-                        Approval(
-                            run_id=run_id,
-                            tool_name=name,
-                            args_json=tool_call.function.arguments,
-                            reason=f"任务需要调用高风险工具 {name}",
-                        )
-                    )
-                    session.commit()
-                return json.dumps({"error": f"工具 {name} 为高风险操作，已创建审批单，等待人工审批"}, ensure_ascii=False), False
-    fingerprint = hashlib.sha256(f"{name}:{tool_call.function.arguments}".encode()).hexdigest()
-    with SessionLocal() as session:
-        cached = session.execute(
-            select(ToolCall).where(
-                ToolCall.run_id == run_id,
-                ToolCall.fingerprint == fingerprint,
-                ToolCall.status == "ok",
-            )
-        ).scalar_one_or_none()
-        if cached:
-            logger.info("工具 %s 指纹重复，返回缓存结果", name)
-            return cached.result, False
-    start = time.perf_counter()
-    try:
-        data = tool.handler(**args)
-        status = "ok"
-    except Exception as e:
-        data = {"error": str(e)}
-        status = "error"
-    duration_ms = int((time.perf_counter() - start) * 1000)
-    result_json = json.dumps(data, ensure_ascii=False, default=str)
-    with SessionLocal() as session:
-        session.add(
-            ToolCall(
-                run_id=run_id,
-                tool_name=name,
-                args_json=tool_call.function.arguments,
-                status=status,
-                result=result_json,
-                duration_ms=duration_ms,
-                fingerprint=fingerprint,
-            )
-        )
-        if status == "ok":
-            session.add(Evidence(run_id=run_id, source=name, content=result_json))
-        session.commit()
-    logger.info("工具 %s 执行 %s，耗时 %dms", name, status, duration_ms)
-    return result_json, True
+    """执行工具并落库（委派给 harness.guard 单一入口）。"""
+    return execute(run_id, tool_call)
 
 
 def _parse_plan(text: str) -> list[str]:

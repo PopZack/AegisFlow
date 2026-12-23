@@ -1,4 +1,5 @@
 import sqlite3
+
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
 
@@ -7,7 +8,9 @@ from app.agent.graph.state import GraphState
 
 
 def _route(state: GraphState) -> str:
-    """条件路由：计划未完 → execute，全部完成 → report。"""
+    """条件路由：预算耗尽 → report，计划未完 → execute，全部完成 → report。"""
+    if state.get("budget_exhausted") or state.get("cancelled"):
+        return "report"
     if state["step_index"] < len(state["plan"]):
         return "execute"
     return "report"

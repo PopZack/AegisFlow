@@ -15,6 +15,7 @@ from app.agent.loop import run_agent
 from app.core.events import bus
 from app.db.database import SessionLocal, engine
 from app.db.models import AgentRun, Base, Task, ToolCall
+from app.db.schema_update import ensure_columns
 
 SCENARIO_DIR = Path(__file__).parent / "eval" / "scenarios"
 SCENARIOS = sorted(SCENARIO_DIR.glob("*.json"))
@@ -27,7 +28,7 @@ class MockChat:
         self.responses = responses
         self.index = 0
 
-    def __call__(self, messages, tools=None):
+    def __call__(self, messages, tools=None, **kwargs):
         item = self.responses[self.index]
         self.index += 1
         raw = item.get("tool_calls", [])
@@ -61,6 +62,7 @@ def _empty_chat(messages, tools=None):
 @pytest.fixture(scope="session", autouse=True)
 def _init_db():
     Base.metadata.create_all(engine)
+    ensure_columns(engine)
 
 
 @pytest.mark.parametrize("scenario_file", SCENARIOS, ids=lambda p: p.stem)

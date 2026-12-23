@@ -226,3 +226,5 @@ __marimo__/
 aegisflow.db
 checkpoints.db*
 test_eval.db
+test_hitl.db
+test_runtime.db
