@@ -9,6 +9,7 @@ class ApprovalResponse(BaseModel):
     tool_name: str
     args_json: str
     reason: str
+    risk: str = "high"
     status: str
     decided_at: datetime | None
     created_at: datetime

@@ -2,6 +2,7 @@
 
 import json
 
+from app.core.config import settings
 from app.llm.provider import chat
 
 EXTRACT_PROMPT = """你是经验提取器。从调查报告中提取可复用的结论性经验。
@@ -17,7 +18,7 @@ def extract_memories(request: str, report: str) -> list[dict]:
     response = chat([
         {"role": "system", "content": EXTRACT_PROMPT},
         {"role": "user", "content": f"任务：{request}\n\n报告：\n{report}"},
-    ], node="extract")
+    ], node="extract", model=settings.llm_model_light)
     text = response.choices[0].message.content
     start = text.find("[")
     end = text.rfind("]")

@@ -28,6 +28,13 @@ Docker 方式：
 docker compose up --build
 ```
 
+## 数据库与升级
+
+- 表结构由 Alembic 管理：基线 `migrations/versions/67e503b00602_baseline_v9.py`；`uv run alembic current` 查看版本，`uv run alembic upgrade head` 升级。
+- 旧库升级：启动时自动幂等补列（`ensure_columns`）并建缺失表；启动前会在 `backup/` 生成 SQLite 快照（保留最近 7 份）。
+- 手册索引为增量更新：仅内容哈希变化的手册会重新向量化；`GET /api/v1/system/healthz` 可查看索引条数与模型连通性。
+- 接口认证：设置环境变量 `APP_TOKEN` 后，`/api/v1/tasks`、`/api/v1/approvals`、`/api/v1/runs` 需 `Authorization: Bearer <token>`，SSE 可用 `?token=`；不设置则关闭认证。
+
 ## 测试
 
 ```bash

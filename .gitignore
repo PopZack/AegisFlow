@@ -228,3 +228,9 @@ checkpoints.db*
 test_eval.db
 test_hitl.db
 test_runtime.db
+backup/
+baseline_tmp.db
+node_modules/
+test_cost.db
+test_events.db
+test_memory.db

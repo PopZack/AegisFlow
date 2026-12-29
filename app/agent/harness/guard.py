@@ -13,6 +13,8 @@ from typing import Any
 from sqlalchemy import select
 
 from app.agent.harness.policy import resolve_policy
+from app.core.config import settings
+from app.core.redact import redact
 from app.db.database import SessionLocal
 from app.db.models import Approval, Evidence, ToolCall, utc_now
 from app.tools.registry import registry
@@ -59,7 +61,11 @@ def _run_guarded(run_id: str, tool_call: Any) -> ToolResult:
             ToolCall.run_id == run_id,
             ToolCall.fingerprint == fingerprint,
             ToolCall.status == "ok",
-        )).scalar_one_or_none()
+        ).order_by(ToolCall.id.desc()).limit(1)).scalar_one_or_none()
+        if cached is not None and tool.is_read_only:
+            age = (utc_now().replace(tzinfo=None) - cached.created_at).total_seconds()
+            if age > settings.tool_cache_ttl_seconds:
+                cached = None
     if cached is not None:
         logger.info("工具 %s 指纹重复，返回缓存结果", name)
         return ToolResult(ok=True, output=cached.result, payload={"cached": True})
@@ -72,7 +78,7 @@ def _run_guarded(run_id: str, tool_call: Any) -> ToolResult:
     except FuturesTimeout:
         data = {"error": f"工具执行超时（{policy.timeout_seconds}s）"}
         status = "timeout"
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001  工具任意异常统一转结构化错误，不能让 Run 崩溃
         data = {"error": str(e)}
         status = "error"
     finally:
@@ -83,7 +89,7 @@ def _run_guarded(run_id: str, tool_call: Any) -> ToolResult:
         session.add(ToolCall(
             run_id=run_id,
             tool_name=name,
-            args_json=tool_call.function.arguments,
+            args_json=redact(tool_call.function.arguments),
             status=status,
             result=result_json,
             duration_ms=duration_ms,

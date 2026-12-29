@@ -6,7 +6,6 @@ from types import SimpleNamespace
 os.environ["DATABASE_URL"] = "sqlite:///test_runtime.db"
 
 import pytest
-from sqlalchemy import select
 
 from app.agent.loop import run_agent
 from app.agent.runtime.states import InvalidTransition, change_run
@@ -52,7 +51,7 @@ def test_budget_exhausted(monkeypatch):
         task = session.get(Task, task_id)
         assert task.status == "completed"
         assert "因预算终止" in task.result
-    assert any(e.get("type") == "budget_exhausted" for e in bus.get_events(task_id, 0))
+    assert any(e.get("type") == "budget_exhausted" for _, e in bus.get_events(task_id, 0))
 
 
 def test_cancel_flow(monkeypatch):
@@ -69,7 +68,7 @@ def test_cancel_flow(monkeypatch):
         task = session.get(Task, task_id)
         assert task.status == "cancelled"
         assert "因用户取消终止" in task.result
-    assert any(e.get("type") == "task_cancelled" for e in bus.get_events(task_id, 0))
+    assert any(e.get("type") == "task_cancelled" for _, e in bus.get_events(task_id, 0))
 
 
 def test_invalid_transition():

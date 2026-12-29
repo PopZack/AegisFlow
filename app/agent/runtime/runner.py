@@ -6,6 +6,7 @@ import uuid
 
 from langgraph.types import Command
 
+from app.agent import GRAPH_VERSION, PROMPT_VERSION
 from app.agent.graph.workflow import graph
 from app.agent.runtime.states import (
     AWAITING_APPROVAL,
@@ -22,7 +23,7 @@ from app.core.trace import set_run_id
 from app.db.database import SessionLocal
 from app.db.models import AgentRun, utc_now
 from app.memory.extractor import extract_memories
-from app.memory.store import save_memory
+from app.memory.store import CONFIRM_THRESHOLD, save_memory
 from app.rag.embedder import embed
 
 logger = logging.getLogger(__name__)
@@ -34,7 +35,8 @@ def start(task_id: str, request: str) -> str:
     set_run_id(run_id)
     bus.publish(task_id, {"type": "task_started", "run_id": run_id, "request": request})
     with SessionLocal() as session:
-        session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model))
+        session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model,
+                             graph_version=GRAPH_VERSION, prompt_version=PROMPT_VERSION))
         session.commit()
     change_task(task_id, RUNNING)
     return _drive(task_id, run_id, {
@@ -75,7 +77,7 @@ def _drive(task_id: str, run_id: str, graph_input) -> str:
             bus.publish(task_id, {"type": "task_cancelled"})
             return report
         _finish(task_id, run_id, result["total_tokens"], report)
-        _save_memories(task_id, result["request"], report)
+        _save_memories(task_id, run_id, result["request"], report)
         bus.publish(task_id, {"type": "task_completed", "report": report, "total_tokens": result["total_tokens"]})
         return report
     except BaseException as e:
@@ -108,14 +110,16 @@ def _pause(task_id: str, run_id: str, total_tokens: int) -> None:
     change_run(run_id, AWAITING_APPROVAL, task_id, token_usage=total_tokens)
 
 
-def _save_memories(task_id: str, request: str, report: str) -> None:
-    """任务完成后提取并保存可复用经验（失败不阻断）。"""
+def _save_memories(task_id: str, run_id: str, request: str, report: str) -> None:
+    """任务完成后提取并保存可复用经验（失败不阻断，置信度分流两级准入）。"""
     try:
         memories = extract_memories(request, report)
         for mem in memories:
             vector = embed([mem["content"]])[0]
-            save_memory(task_id, mem["content"], mem["confidence"], vector)
+            status = "confirmed" if mem["confidence"] >= CONFIRM_THRESHOLD else "candidate"
+            save_memory(task_id, mem["content"], mem["confidence"], vector,
+                        status=status, source_run_id=run_id)
         if memories:
             logger.info("Memory 写入 %d 条经验", len(memories))
     except Exception:
-        logger.warning("Memory 提取失败，跳过经验保存")
+        logger.exception("Memory 提取失败，跳过经验保存")

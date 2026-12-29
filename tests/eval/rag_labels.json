@@ -1,0 +1,22 @@
+[
+  {"query": "docker 容器一启动就退出怎么排查", "source": "docker_issues.md"},
+  {"query": "docker run 报错退出码 125", "source": "docker_issues.md"},
+  {"query": "docker ps -a 看到退出码 137 是什么意思", "source": "docker_issues.md"},
+  {"query": "docker-compose up 失败", "source": "docker_issues.md"},
+  {"query": "电脑卡顿风扇狂转", "source": "windows_lag.md"},
+  {"query": "开机后内存占用很高", "source": "windows_lag.md"},
+  {"query": "切换窗口慢程序无响应硬盘灯常亮", "source": "windows_lag.md"},
+  {"query": "C 盘剩余空间低于 10% 系统变慢", "source": "windows_lag.md"},
+  {"query": "ModuleNotFoundError: No module named redis", "source": "python_env.md"},
+  {"query": "pip install 之后仍然报没有这个模块", "source": "python_env.md"},
+  {"query": "怎么确认当前用的是哪个 Python 解释器", "source": "python_env.md"},
+  {"query": "多个 Python 版本冲突怎么装依赖", "source": "python_env.md"},
+  {"query": "Can't connect to Redis server", "source": "redis_mysql.md"},
+  {"query": "MySQL 连接被拒绝 Connection refused", "source": "redis_mysql.md"},
+  {"query": "redis-cli 怎么测试连通", "source": "redis_mysql.md"},
+  {"query": "3306 端口没有监听", "source": "redis_mysql.md"},
+  {"query": "启动服务提示端口 8000 被占用", "source": "port_conflict.md"},
+  {"query": "Address already in use 怎么处理", "source": "port_conflict.md"},
+  {"query": "怎么查是哪个进程占了端口", "source": "port_conflict.md"},
+  {"query": "taskkill 结束占用端口的进程", "source": "port_conflict.md"}
+]

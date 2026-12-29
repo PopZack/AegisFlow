@@ -1,0 +1,17 @@
+{
+  "name": "Python 依赖缺失",
+  "request": "运行脚本提示 ModuleNotFoundError: No module named redis，帮我看看 Python 依赖",
+  "mock_responses": [
+    {"content": "[\"检查 Python 解释器与虚拟环境\", \"查看系统指标排除资源问题\"]"},
+    {"tool_calls": [{"name": "inspect_python_env", "arguments": "{}"}]},
+    {"content": "本步完成"},
+    {"tool_calls": [{"name": "get_system_metrics", "arguments": "{}"}]},
+    {"content": "本步完成"},
+    {"content": "依据 [E1]，当前为 Python 3.12 虚拟环境且未安装 redis，建议执行 pip install redis。"}
+  ],
+  "assertions": {
+    "tools_called": ["inspect_python_env", "get_system_metrics"],
+    "report_contains": ["Python"],
+    "skill": "python_environment"
+  }
+}

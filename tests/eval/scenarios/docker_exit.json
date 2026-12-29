@@ -1,0 +1,17 @@
+{
+  "name": "Docker 容器退出",
+  "request": "docker 容器一启动就退出，帮我排查",
+  "mock_responses": [
+    {"content": "[\"查看系统整体指标排除资源问题\", \"列出进程确认容器运行时状态\"]"},
+    {"tool_calls": [{"name": "get_system_metrics", "arguments": "{}"}]},
+    {"content": "本步完成"},
+    {"tool_calls": [{"name": "list_processes", "arguments": "{\"sort_by\": \"cpu\", \"limit\": 5}"}]},
+    {"content": "本步完成"},
+    {"content": "依据 [E1]，系统资源充足，容器退出多为入口命令报错，建议用 docker logs 查看容器日志。"}
+  ],
+  "assertions": {
+    "tools_called": ["get_system_metrics", "list_processes"],
+    "report_contains": ["容器"],
+    "skill": "docker_troubleshooting"
+  }
+}

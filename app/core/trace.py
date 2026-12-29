@@ -13,7 +13,13 @@ def set_run_id(run_id: str) -> None:
     _current_run_id.set(run_id)
 
 
-def record_llm_call(node: str, duration_ms: int, total_tokens: int, error: str | None) -> None:
+def get_run_id() -> str:
+    """读取当前 Run ID（空串表示无运行上下文）。"""
+    return _current_run_id.get()
+
+
+def record_llm_call(node: str, duration_ms: int, total_tokens: int, error: str | None,
+                    model: str = "", price: float = 0.0) -> None:
     """记录一次 LLM 调用轨迹（run_id 为空则跳过——测试/独立调用场景）。"""
     run_id = _current_run_id.get()
     if not run_id:
@@ -26,5 +32,7 @@ def record_llm_call(node: str, duration_ms: int, total_tokens: int, error: str |
             total_tokens=total_tokens,
             status="error" if error else "ok",
             error=error,
+            model=model,
+            price=price,
         ))
         session.commit()

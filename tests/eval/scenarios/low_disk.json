@@ -1,0 +1,16 @@
+{
+  "name": "磁盘空间不足",
+  "request": "C 盘飘红提示空间不足，帮我看看",
+  "mock_responses": [
+    {"content": "[\"查看 C 盘整体使用情况\", \"查看用户目录所在磁盘占用\"]"},
+    {"tool_calls": [{"name": "get_disk_usage", "arguments": "{\"path\": \"C:/\"}"}]},
+    {"content": "本步完成"},
+    {"tool_calls": [{"name": "get_disk_usage", "arguments": "{\"path\": \"C:/Users\"}"}]},
+    {"content": "本步完成"},
+    {"content": "依据 [E1]，C 盘磁盘已用 92%，建议清理临时文件并转移大文件。"}
+  ],
+  "assertions": {
+    "tools_called": ["get_disk_usage", "get_disk_usage"],
+    "report_contains": ["磁盘", "清理"]
+  }
+}

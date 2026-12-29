@@ -1,0 +1,16 @@
+{
+  "name": "端口冲突",
+  "request": "本地启动服务提示端口 8000 被占用，帮我查一下是谁占着",
+  "mock_responses": [
+    {"content": "[\"列出当前监听端口\", \"按内存排序列出进程以定位占用者\"]"},
+    {"tool_calls": [{"name": "list_listening_ports", "arguments": "{}"}]},
+    {"content": "本步完成"},
+    {"tool_calls": [{"name": "list_processes", "arguments": "{\"sort_by\": \"memory\", \"limit\": 5}"}]},
+    {"content": "本步完成"},
+    {"content": "依据 [E1]，端口 8000 已被某进程监听，建议结束该进程或改用其他端口。"}
+  ],
+  "assertions": {
+    "tools_called": ["list_listening_ports", "list_processes"],
+    "report_contains": ["端口"]
+  }
+}

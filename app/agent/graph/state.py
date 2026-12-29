@@ -13,6 +13,7 @@ class GraphState(TypedDict):
     step_index: int
     messages: Annotated[list, add_messages]
     evidence: list[dict]
+    rag_context: list[dict]
     report: str
     total_tokens: int
     budget_exhausted: bool

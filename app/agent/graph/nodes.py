@@ -1,20 +1,24 @@
 import json
 import logging
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from langgraph.types import interrupt
 
 from app.agent.graph.state import GraphState
 from app.agent.harness.guard import execute
+from app.agent.harness.policy import resolve_policy
 from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT
+from app.agent.report.summarize import summarize_evidence
 from app.core.config import settings
 from app.core.events import bus
 from app.db.database import SessionLocal
 from app.db.models import Task
+from app.domain.incident import ConclusionPolicy, EvidenceItem, Incident
 from app.llm.provider import chat
 from app.memory.store import recall
 from app.rag.embedder import embed
-from app.rag.store import search
+from app.rag.pipeline import retrieve
 from app.skills import match_skill
 from app.tools.registry import registry
 
@@ -31,17 +35,20 @@ def plan_node(state: GraphState) -> dict:
     rag_hint = mem_hint = ""
     try:
         query_vec = embed([state["request"]])[0]
-        chunks = search(query_vec)
+        chunks = retrieve(state["request"], run_id=state["run_id"])
         if chunks:
-            refs = "\n".join(f"- [{c['title']}] {c['content']}" for c in chunks)
-            rag_hint = f"\n参考手册（按相关度排序）：\n{refs}"
+            refs = "\n".join(f"- [手册:{c['source']}#{c['chunk_index']}] {c['content']}" for c in chunks)
+            rag_hint = f"\n参考手册（按相关度排序，引用时标注编号）：\n{refs}"
+        else:
+            bus.publish(state["task_id"], {"type": "manual_missed", "query": state["request"]})
         memories = recall(query_vec)
         if memories:
             mems = "\n".join(f"- {m['content']}（置信度 {m['confidence']}）" for m in memories)
             mem_hint = f"\n历史经验：\n{mems}"
-        bus.publish(state["task_id"], {"type": "knowledge_loaded", "chunks": len(chunks), "memories": len(memories)})
+        bus.publish(state["task_id"], {"type": "knowledge_loaded", "chunks": len(chunks), "memories": len(memories),
+                                       "refs": [{"source": c["source"], "chunk_index": c["chunk_index"], "title": c["title"]} for c in chunks]})
     except Exception:
-        logger.warning("RAG/Memory 检索失败，跳过知识注入")
+        logger.exception("RAG/Memory 检索失败，跳过知识注入")
     response = chat(
         [
             {"role": "system", "content": PLAN_PROMPT + skill_hint + rag_hint + mem_hint},
@@ -52,6 +59,7 @@ def plan_node(state: GraphState) -> dict:
     bus.publish(state["task_id"], {"type": "plan_created", "plan": plan})
     return {
         "plan": plan,
+        "rag_context": chunks,
         "total_tokens": state["total_tokens"] + response.usage.total_tokens,
         "messages": [
             {"role": "assistant", "content": "调查计划：" + json.dumps(plan, ensure_ascii=False)},
@@ -90,8 +98,17 @@ def execute_node(state: GraphState) -> dict:
         messages.append(message.model_dump())
         new_evidence = 0
         rejected = False
+        r0_calls = [tc for tc in message.tool_calls if _is_r0(tc)]
+        r0_results = {}
+        if len(r0_calls) > 1:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = {tc.id: pool.submit(_execute_tool, state["run_id"], tc) for tc in r0_calls}
+                r0_results = {tc_id: future.result() for tc_id, future in futures.items()}
         for tool_call in message.tool_calls:
-            result, is_new = _execute_tool(state["run_id"], tool_call)
+            if tool_call.id in r0_results:
+                result, is_new = r0_results[tool_call.id]
+            else:
+                result, is_new = _execute_tool(state["run_id"], tool_call)
             parsed = json.loads(result)
             if isinstance(parsed, dict) and parsed.get("code") == "needs_approval":
                 bus.publish(state["task_id"], {
@@ -129,33 +146,42 @@ def execute_node(state: GraphState) -> dict:
 
 def report_node(state: GraphState) -> dict:
     """报告节点：基于全部证据生成最终报告；预算耗尽时降级拼接。"""
-    evidence_text = "\n".join(
-        f"- [{e['tool']}] {e['result']}" for e in state["evidence"]
-    )
+    evidence_text, _ = summarize_evidence(state["evidence"])
     if state.get("cancelled"):
         report = f"【因用户取消终止】已采集证据如下：\n{evidence_text or '（无证据）'}"
         return {"report": report, "total_tokens": state["total_tokens"]}
     if state.get("budget_exhausted") or state["total_tokens"] >= settings.token_budget:
         report = f"【因预算终止】已采集证据如下：\n{evidence_text or '（无证据）'}"
         return {"report": report, "total_tokens": state["total_tokens"]}
+    rag_refs = "\n".join(f"- [手册:{c['source']}#{c['chunk_index']}] {c['content']}" for c in state.get("rag_context", []))
     response = chat(
         [
             {"role": "system", "content": REPORT_PROMPT},
             {
                 "role": "user",
-                "content": f"任务：{state['request']}\n\n调查证据：\n{evidence_text}",
+                "content": f"任务：{state['request']}\n\n参考手册：\n{rag_refs or '（无）'}\n\n调查证据：\n{evidence_text}",
             },
         ], node="report",
     )
-    return {
-        "report": response.choices[0].message.content,
-        "total_tokens": state["total_tokens"] + response.usage.total_tokens,
-    }
+    report = response.choices[0].message.content
+    incident = Incident(request=state["request"])
+    for i, e in enumerate(state["evidence"], 1):
+        incident.add_evidence(EvidenceItem(f"[E{i}]", e["tool"], e["result"], ""))
+    violation = ConclusionPolicy.validate(report, incident)
+    if violation:
+        report += f"\n\n> ⚠ 结论校验未通过：{violation}"
+    return {"report": report, "total_tokens": state["total_tokens"] + response.usage.total_tokens}
 
 
 def _execute_tool(run_id: str, tool_call) -> tuple[str, bool]:
     """执行工具并落库（委派给 harness.guard 单一入口）。"""
     return execute(run_id, tool_call)
+
+
+def _is_r0(tool_call) -> bool:
+    """判断是否为 R0 只读免审工具。"""
+    tool = registry.get(tool_call.function.name)
+    return tool is not None and tool.is_read_only and not resolve_policy(tool).needs_approval
 
 
 def _parse_plan(text: str) -> list[str]:

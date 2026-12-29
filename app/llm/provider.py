@@ -18,21 +18,24 @@ client = OpenAI(
 RETRY_DELAYS = [1, 2, 4]
 
 
-def chat(messages: list[dict], tools: list[dict] | None = None, node: str = "unknown"):
-    """调用 LLM：网络/5xx 错误指数退避重试，成功失败均记录 Trace。"""
+def chat(messages: list[dict], tools: list[dict] | None = None, node: str = "unknown", model: str | None = None):
+    """调用 LLM：网络/5xx 错误指数退避重试，成功失败均记录 Trace（按实际模型计价）。"""
     start = time.perf_counter()
     last_error = None
+    model_name = model or settings.llm_model
     for delay in [0] + RETRY_DELAYS:
         if delay:
             time.sleep(delay)
         try:
             response = client.chat.completions.create(
-                model=settings.llm_model,
+                model=model_name,
                 messages=messages,
                 tools=tools,
                 tool_choice="auto" if tools else None,
             )
-            record_llm_call(node, int((time.perf_counter() - start) * 1000), response.usage.total_tokens, None)
+            price_per_1k = settings.llm_price_light_per_1k if model_name == settings.llm_model_light else settings.llm_price_per_1k
+            record_llm_call(node, int((time.perf_counter() - start) * 1000), response.usage.total_tokens, None,
+                            model=model_name, price=round(response.usage.total_tokens / 1000 * price_per_1k, 6))
             return response
         except Exception as e:
             last_error = str(e)

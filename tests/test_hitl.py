@@ -107,8 +107,9 @@ def test_approve_flow(monkeypatch):
         run = session.scalars(select(AgentRun).where(AgentRun.task_id == task_id)).first()
         approval = session.scalars(select(Approval).where(Approval.run_id == run.id)).first()
         assert run.status == "awaiting_approval" and approval.status == "pending"
-    assert any(e.get("type") == "approval_required" for e in bus.get_events(task_id, 0))
-    decide_approval(approval.id, ApprovalDecision(action="approve"), _Bg())
+    assert any(e.get("type") == "approval_required" for _, e in bus.get_events(task_id, 0))
+    with SessionLocal() as session:
+        decide_approval(approval.id, ApprovalDecision(action="approve"), _Bg(), session)
     with SessionLocal() as session:
         run = session.get(AgentRun, run.id)
         approval = session.get(Approval, approval.id)
@@ -136,7 +137,8 @@ def test_reject_flow(monkeypatch):
         run = session.scalars(select(AgentRun).where(AgentRun.task_id == task_id)).first()
         approval = session.scalars(select(Approval).where(Approval.run_id == run.id)).first()
         assert run.status == "awaiting_approval" and approval.status == "pending"
-    decide_approval(approval.id, ApprovalDecision(action="reject"), _Bg())
+    with SessionLocal() as session:
+        decide_approval(approval.id, ApprovalDecision(action="reject"), _Bg(), session)
     with SessionLocal() as session:
         run = session.get(AgentRun, run.id)
         approval = session.get(Approval, approval.id)
