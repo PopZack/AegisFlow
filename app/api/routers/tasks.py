@@ -81,11 +81,11 @@ async def task_events(request: Request, task_id: str, after: int = 0):
                     if event.get("type") in ("task_completed", "task_failed", "task_cancelled"):
                         return
             else:
-                idle += 0.5
+                idle += 0.25
                 if idle >= 15:
                     yield ": keepalive\n\n"
                     idle = 0.0
-            await asyncio.sleep(0.5)
+            await asyncio.sleep(0.25)
 
     return StreamingResponse(
         stream(),

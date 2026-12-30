@@ -75,6 +75,7 @@ export type EventType =
   | 'skill_loaded' | 'knowledge_loaded' | 'plan_created' | 'step_started'
   | 'tool_called' | 'approval_required' | 'state_changed'
   | 'budget_exhausted' | 'cancel_requested' | 'manual_missed'
+  | 'llm_delta' | 'assistant_message'
 
 export interface RunEvent {
   type: EventType

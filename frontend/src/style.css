@@ -124,6 +124,38 @@ details pre { margin-top: 6px; background: #0f1a2b; color: #d7e2f3; padding: 10p
 .kv dd { margin: 0; }
 .mono { font-family: var(--mono); font-size: 11px; word-break: break-all; }
 
+/* 调查过程：进度 / 计划 / 步骤卡 / 思考块 / 工具卡 */
+.progress { height: 6px; background: #edf1f6; border-radius: 4px; overflow: hidden; margin-bottom: 12px; }
+.progress i { display: block; height: 100%; background: var(--blue); border-radius: 4px; transition: width .4s; }
+.plan { margin: 0 0 14px; padding-left: 22px; color: var(--muted); font-size: 12px; }
+.plan li { margin: 3px 0; }
+.plan li.done { color: var(--green); }
+.plan li.current { color: var(--ink); font-weight: 600; }
+.notice { border-radius: 9px; padding: 10px 14px; font-size: 13px; margin-bottom: 14px; }
+.notice.warn { background: var(--amber2); border: 1px solid #f0d7a7; color: #916017; }
+.notice a { color: var(--blue); font-weight: 600; margin-left: 6px; }
+.step { position: relative; padding: 0 0 18px 26px; }
+.step::before { content: ""; position: absolute; left: 6px; top: 16px; bottom: -4px; width: 2px; background: var(--line); }
+.step:last-of-type::before { display: none; }
+.step-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.step-head .tl-dot { top: 4px; }
+.step.running .tl-dot { background: var(--blue); box-shadow: 0 0 0 4px var(--blue2); animation: pulse 1.2s infinite; }
+.step.done .tl-dot { background: var(--green); }
+@keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(50, 104, 200, .15); } }
+.step-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.think { background: #f7f9fd; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; font-size: 12px; }
+.think summary { font-size: 12px; color: #6b7a90; }
+.think p { margin-top: 6px; color: #40516a; line-height: 1.6; }
+.think.live { border-color: #c9d9f5; }
+.cursor { color: var(--blue); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+.tool-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; font-size: 12px; }
+.tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tool-head code { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.tool-head .status { margin-left: auto; }
+.system { margin-top: 8px; }
+.system > summary { font-size: 12px; }
+
 /* 报告（简易 Markdown 渲染结果） */
 .markdown h1, .markdown h2, .markdown h3 { margin: 16px 0 8px; font-size: 16px; }
 .markdown h1 { font-size: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }

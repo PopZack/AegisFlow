@@ -12,7 +12,7 @@ const EVENT: Record<EventType, string> = {
   task_started: '任务开始', task_completed: '任务完成', task_failed: '任务失败', task_cancelled: '任务取消',
   skill_loaded: '加载场景技能', knowledge_loaded: '检索手册', plan_created: '生成调查计划', step_started: '开始执行步骤',
   tool_called: '调用工具', approval_required: '等待人工审批', state_changed: '状态变更', budget_exhausted: 'Token 预算耗尽',
-  cancel_requested: '请求取消', manual_missed: '手册未命中',
+  cancel_requested: '请求取消', manual_missed: '手册未命中', llm_delta: '思考中', assistant_message: '思考',
 }
 export function eventText(t: EventType): string { return EVENT[t] ?? t }
 export function eventClass(t: EventType): string {
@@ -21,6 +21,22 @@ export function eventClass(t: EventType): string {
   if (t === 'approval_required') return 'warn'
   if (['task_started', 'plan_created', 'step_started', 'tool_called', 'skill_loaded', 'knowledge_loaded'].includes(t)) return 'run'
   return 'idle'
+}
+
+const TOOL: Record<string, string> = {
+  get_system_metrics: '检查系统指标', list_processes: '查看进程列表', get_disk_usage: '检查磁盘占用',
+  list_listening_ports: '查看监听端口', inspect_python_env: '检查 Python 环境',
+}
+export function toolText(t: string): string { return TOOL[t] ?? t }
+
+/** 工具参数摘要：JSON 对象转成「key=value」串，非 JSON 时截断前 60 字。 */
+export function briefArgs(args: unknown): string {
+  try {
+    const o = JSON.parse(String(args)) as Record<string, unknown>
+    return Object.entries(o).map(([k, v]) => `${k}=${String(v)}`).join(' ') || '无参数'
+  } catch {
+    return String(args ?? '').slice(0, 60)
+  }
 }
 
 export function fmtTime(iso: string | null | undefined): string {

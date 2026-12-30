@@ -15,7 +15,7 @@ from app.core.events import bus
 from app.db.database import SessionLocal
 from app.db.models import Task
 from app.domain.incident import ConclusionPolicy, EvidenceItem, Incident
-from app.llm.provider import chat
+from app.llm.provider import chat, chat_stream
 from app.memory.store import recall
 from app.rag.embedder import embed
 from app.rag.pipeline import retrieve
@@ -23,6 +23,31 @@ from app.skills import match_skill
 from app.tools.registry import registry
 
 logger = logging.getLogger(__name__)
+
+
+class _ThinkStream:
+    """把 LLM 文本增量节流后作为 llm_delta 瞬时事件推送（≥150ms 或 ≥40 字发一次，不落库）。"""
+
+    def __init__(self, task_id: str, node: str) -> None:
+        self.task_id, self.node = task_id, node
+        self.buf: list[str] = []
+        self.last = time.perf_counter()
+
+    def on_delta(self, piece: str) -> None:
+        self.buf.append(piece)
+        if sum(map(len, self.buf)) >= 40 or time.perf_counter() - self.last >= 0.15:
+            self.flush()
+
+    def flush(self) -> None:
+        text = "".join(self.buf)
+        if text:
+            bus.publish(self.task_id, {"type": "llm_delta", "node": self.node, "text": text}, persist=False)
+        self.buf.clear()
+        self.last = time.perf_counter()
+
+    def close(self) -> None:
+        """流结束时清空剩余缓冲。"""
+        self.flush()
 
 
 def plan_node(state: GraphState) -> dict:
@@ -90,9 +115,13 @@ def execute_node(state: GraphState) -> dict:
     for _ in range(settings.agent_max_calls_per_step):
         if total_tokens >= settings.token_budget:
             break
-        response = chat(messages, tools, node="execute")
-        total_tokens += response.usage.total_tokens
+        think = _ThinkStream(state["task_id"], "execute")
+        response = chat_stream(messages, tools, node="execute", on_delta=think.on_delta)
+        think.close()
         message = response.choices[0].message
+        if message.content:
+            bus.publish(state["task_id"], {"type": "assistant_message", "node": "execute", "step_index": state["step_index"], "text": message.content[:2000]})
+        total_tokens += response.usage.total_tokens
         if not message.tool_calls:
             break
         messages.append(message.model_dump())
@@ -154,15 +183,17 @@ def report_node(state: GraphState) -> dict:
         report = f"【因预算终止】已采集证据如下：\n{evidence_text or '（无证据）'}"
         return {"report": report, "total_tokens": state["total_tokens"]}
     rag_refs = "\n".join(f"- [手册:{c['source']}#{c['chunk_index']}] {c['content']}" for c in state.get("rag_context", []))
-    response = chat(
+    think = _ThinkStream(state["task_id"], "report")
+    response = chat_stream(
         [
             {"role": "system", "content": REPORT_PROMPT},
             {
                 "role": "user",
                 "content": f"任务：{state['request']}\n\n参考手册：\n{rag_refs or '（无）'}\n\n调查证据：\n{evidence_text}",
             },
-        ], node="report",
+        ], node="report", on_delta=think.on_delta,
     )
+    think.close()
     report = response.choices[0].message.content
     incident = Incident(request=state["request"])
     for i, e in enumerate(state["evidence"], 1):

@@ -4979,3 +4979,358 @@ App:         <router-link to="/tasks" class="nav-link" :class="{ active: route.p
 TD:         <router-link class="btn" to="/tasks">← 返回任务列表</router-link>   详情页返回按钮改回任务列表（与新的导航结构一致）
 【验证】npm run build → 通过，2.15 秒；内置浏览器打开 /tasks/5c3e9f69-…?v=15（新包 index-D93Ahg4w.js）：侧栏仅「最近调查任务」高亮、返回按钮「← 返回任务列表」指向 /tasks、面包屑「Workspace / 任务详情」
 操作: 用户要求「工作台新建调查任务时直接跳转到最近调查任务里的详情」——代码上工作台提交后本就 router.push 到 /tasks/:id（7-105 未改），配合 7-122 详情页归属「最近调查任务」即满足；做端到端验证：内置浏览器在工作台填写「检查 C 盘剩余空间，简单说明即可」并点击「开始调查」→ 页面跳转 /tasks/6ea2ca28-…，侧栏高亮「最近调查任务」、状态药丸「调查中」、返回按钮指向 /tasks（新增 1 条真实任务，由后端继续执行）
+操作: 按指示提交推送——git add -A（含 static 新产物 index-D93Ahg4w.js，旧产物删除）→ commit d3abf3b「任务详情页归属「最近调查任务」导航项（…）、流程日志 7-122 与验证记录」→ push 862a849..d3abf3b main -> main 成功（本条记录在下次提交入库）
+操作: 用户询问执行时间线如何更友好 → 给出 A 步骤分组/B 关键事件/C 时间戳/D 结果键值化/E 结论先行五项建议；用户决定「做成 WorkBuddy 那种流式思考 + 关键事件的形式」；呈报方案（provider 流式调用 / 事件总线瞬时事件 / execute·report 节点流式 / 提示词一句 / 报告流式 / 前端步骤分组·思考块·工具卡片）→ 用户「全部批准」
+【V9-7-123】LLM 流式调用（app/llm/provider.py：新增导入 3 行 + chat_stream 函数 55 行；获批）：
+llm: from types import SimpleNamespace   新增：用于构造与 chat() 同构的轻量返回对象
+llm: from openai.types.chat import ChatCompletionMessage, ChatCompletionMessageToolCall   新增：SDK 消息/工具调用类型（message 需支持 model_dump）
+llm: from openai.types.chat.chat_completion_message_tool_call import Function   新增：工具调用的函数参数对象
+llm: def chat_stream(messages: list[dict], tools: list[dict] | None = None, node: str = "unknown", model: str | None = None, on_delta=None):   流式调用入口，多一个 on_delta 回调
+llm:     """流式调用 LLM：逐 chunk 回调文本增量 on_delta，同时累积 tool_calls 与 usage；返回与 chat() 同构的结果。   docstring
+llm:     已收到增量后不再重试（避免重复输出）；网关未返回 usage 时按字数估算。"""   docstring 第二行
+llm:     start = time.perf_counter()   计时起点
+llm:     last_error = None   最后一次错误
+llm:     model_name = model or settings.llm_model   实际模型
+llm:     price_per_1k = settings.llm_price_light_per_1k if model_name == settings.llm_model_light else settings.llm_price_per_1k   按模型取单价
+llm:     for delay in [0] + RETRY_DELAYS:   与 chat() 相同的退避序列
+llm:         if delay:   非首轮
+llm:             time.sleep(delay)   等待
+llm:         parts: list[str] = []   本轮已收到的文本片段
+llm:         calls: dict[int, dict] = {}   按 index 累积的 tool_calls
+llm:         usage = None   网关返回的 usage（可能为空）
+llm:         try:   开始
+llm:             stream = client.chat.completions.create(   发起请求
+llm:                 model=model_name,   模型
+llm:                 messages=messages,   消息
+llm:                 tools=tools,   工具定义
+llm:                 tool_choice="auto" if tools else None,   自动选择工具
+llm:                 stream=True,   开启流式
+llm:             )   结束
+llm:             for chunk in stream:   逐 chunk 处理
+llm:                 if chunk.usage:   末 chunk 可能带 usage
+llm:                     usage = chunk.usage   记录
+llm:                 if not chunk.choices:   无 choices 的 chunk（如仅含 usage）跳过
+llm:                     continue   下一个
+llm:                 delta = chunk.choices[0].delta.   本 chunk 增量（原文为 chunk.choices[0].delta）
+llm:                 if delta.content:   有文本增量
+llm:                     parts.append(delta.content)   累积文本
+llm:                     if on_delta:   有回调
+llm:                         on_delta(delta.content)   实时回调给调用方
+llm:                 for tc in delta.tool_calls or []:   工具调用增量
+llm:                     acc = calls.setdefault(tc.index, {"id": "", "name": "", "arguments": ""})   按 index 取累积槽
+llm:                     acc["id"] = tc.id or acc["id"]   id 只在首 chunk 出现
+llm:                     acc["name"] += tc.function.name or "" if tc.function else ""   函数名拼接
+llm:                     acc["arguments"] += tc.function.arguments or "" if tc.function else ""   参数 JSON 分片拼接
+llm:             text = "".join(parts)   完整文本
+llm:             if usage is None:   网关未返回 usage
+llm:                 prompt_chars = sum(len(str(m.get("content") or "")) for m in messages)   提示词字符数
+llm:                 usage = SimpleNamespace(total_tokens=max(1, (prompt_chars + len(text)) // 2))   按约 2 字符 = 1 token 估算
+llm:             record_llm_call(node, int((time.perf_counter() - start) * 1000), usage.total_tokens, None,   记录 Trace（成功）
+llm:                             model=model_name, price=round(usage.total_tokens / 1000 * price_per_1k, 6))   按实际模型计价
+llm:             tool_calls = [ChatCompletionMessageToolCall(id=c["id"], function=Function(name=c["name"], arguments=c["arguments"]))   把累积结果还原为 SDK 工具调用对象
+llm:                           for c in (calls[k] for k in sorted(calls))]   按 index 排序
+llm:             message = ChatCompletionMessage(role="assistant", content=text or None, tool_calls=tool_calls or None)   还原为 assistant 消息（支持 model_dump）
+llm:             return SimpleNamespace(choices=[SimpleNamespace(message=message)], usage=usage)   返回与 chat() 同构的结果
+llm:         except Exception as e:   捕获调用/流中断异常
+llm:             last_error = str(e)   记录错误
+llm:             status = getattr(e, "status_code", None)   HTTP 状态
+llm:             if (status is not None and status < 500) or parts or calls:   4xx 或已经输出过增量 → 不可重试
+llm:                 record_llm_call(node, int((time.perf_counter() - start) * 1000), 0, last_error)   记录 Trace（失败）后直接抛出（修正：原为 break，ruff BLE001 要求处理分支内 raise，与 chat() 同模式）
+llm:                 raise   抛出
+llm:             logger.warning("LLM 流式调用失败（node=%s），将重试：%s", node, e)   5xx 且未输出 → 告警后重试
+llm:     record_llm_call(node, int((time.perf_counter() - start) * 1000), 0, last_error)   重试耗尽记录 Trace
+llm:     raise RuntimeError(f"LLM 流式调用失败：{last_error}")   抛出
+【验证】ruff check app/llm/provider.py（含 isort）→ All checks passed（首版 except 分支为 break 触发 BLE001，改为记录 Trace 后 raise）；venv python 导入 chat_stream 成功，参数 messages/tools/node/model/on_delta
+【V9-7-124】事件总线支持瞬时事件（app/core/events.py：改动 5 行 + 新增 8 行，删除 3 行；获批「思考增量不落库」）：
+bus: """事件总线：publish 为事件分配 task 内递增 seq，默认落库并写热缓存；persist=False 的瞬时事件（流式增量）只写缓存。"""   模块说明更新
+bus:     """事件总线：落库持久化 + 内存热缓存（最近 200 条）+ task 内 seq 计数器。"""   类说明更新
+bus:         self._seq: dict[str, int] = {}   新增：task 内 seq 内存计数器（瞬时事件不落库，不能再靠库内 max 递增）
+bus:     def publish(self, task_id: str, event: dict, persist: bool = True) -> None:   新增 persist 开关，默认落库（兼容所有现有调用）
+bus:         """发布事件：seq 在 task 内递增；persist=True 时落库（默认），False 时只写热缓存（流式增量）。"""   docstring 更新
+bus:         with self._lock:   整个 publish 改为在锁内执行（seq 分配与缓存写入必须原子）
+bus:             seq = self._seq.get(task_id)   取当前计数
+bus:             if seq is None:   该 task 首次发布
+bus:                 with SessionLocal() as session:   从库中取已落库的最大 seq 作为起点
+bus:                     seq = session.execute(   查询
+bus:                         select(func.max(RunEvent.seq)).where(RunEvent.task_id == task_id)   同 task 的最大 seq
+bus:                     ).scalar() or 0   空则 0
+bus:             seq += 1   递增
+bus:             self._seq[task_id] = seq   回写计数器
+bus:             if persist:   仅持久事件落库
+bus:                 with SessionLocal() as session:   会话（原在锁外，现移入锁内）
+bus: 删除 max_seq = session.execute(…) / seq = max_seq + 1 / 第二个 with self._lock:   原「库内 max 递增」与「锁外落库、锁内写缓存」的两段式写法移除
+【验证】ruff check app/core/events.py → 通过；grep 确认 app/ 与 tests/ 中没有其他 publish 签名依赖或对 _events 的直接访问
+【V9-7-125】execute / report 节点接入流式思考 + 提示词（nodes.py：导入 1 行改动 + 新增 _ThinkStream 类 19 行 + execute 6 行 + report 4 行；prompts.py 1 行；获批）：
+nodes: from app.llm.provider import chat, chat_stream   导入流式调用（plan 节点仍用非流式 chat）
+nodes: class _ThinkStream:   新增：思考增量节流器
+nodes:     """把 LLM 文本增量节流后作为 llm_delta 瞬时事件推送（≥150ms 或 ≥40 字发一次，不落库）。"""   类说明
+nodes:     def __init__(self, task_id: str, node: str) -> None:   构造：任务 id 与节点名
+nodes:         self.task_id, self.node = task_id, node   保存
+nodes:         self.buf: list[str] = []   待发送的文本缓冲
+nodes:         self.last = time.perf_counter()   上次发送时间
+nodes:     def on_delta(self, piece: str) -> None:   LLM 每个文本增量的回调
+nodes:         self.buf.append(piece)   先入缓冲
+nodes:         if sum(map(len, self.buf)) >= 40 or time.perf_counter() - self.last >= 0.15:   攒够 40 字或距上次 ≥150ms
+nodes:             self.flush()   发送
+nodes:     def flush(self) -> None:   发送缓冲
+nodes:         text = "".join(self.buf)   拼接文本
+nodes:         if text:   非空才发
+nodes:             bus.publish(self.task_id, {"type": "llm_delta", "node": self.node, "text": text}, persist=False)   以瞬时事件推送（不落库）
+nodes:         self.buf.clear()   清缓冲
+nodes:         self.last = time.perf_counter()   重置计时
+nodes:     def close(self) -> None:   流结束
+nodes:         """流结束时清空剩余缓冲。"""   docstring
+nodes:         self.flush()   把剩余文本发出去
+nodes:         think = _ThinkStream(state["task_id"], "execute")   execute 每轮创建节流器
+nodes:         response = chat_stream(messages, tools, node="execute", on_delta=think.on_delta)   改为流式调用
+nodes:         think.close()   本轮流结束，清空缓冲
+nodes:         message = response.choices[0].message   取消息（位置前移，内容不变）
+nodes:         if message.content:   模型写了思考文本
+nodes:             bus.publish(state["task_id"], {"type": "assistant_message", "node": "execute", "step_index": state["step_index"], "text": message.content[:2000]})   落库一条完整思考文本（重开页面可回看，截断 2000 字）
+nodes:     think = _ThinkStream(state["task_id"], "report")   report 节点创建节流器
+nodes:     response = chat_stream(   改为流式调用（消息列表不变）
+nodes:         ], node="report", on_delta=think.on_delta,)   传入回调
+nodes:     think.close()   清空缓冲
+prompt: 4. 每次调用工具前，先用一两句话说明你的判断和下一步打算（这段话会实时展示给用户）   SYSTEM_PROMPT 新增第 4 条规则，保证每轮有思考文本可流
+【V9-7-126】SSE 轮询提速（tasks.py 2 行改动；流式增量经总线缓存到浏览器，原 0.5s 轮询会让打字效果卡顿）：
+tasks:                 idle += 0.25   空闲计时步长随轮询间隔调整（15s 心跳不变）
+tasks:             await asyncio.sleep(0.25)   轮询间隔 0.5s → 0.25s
+【V9-7-127】单测流式适配器（tests/conftest.py 重写：原 10 行中保留会话结束汇总 6 行，新增 autouse fixture 11 行 + 导入 2 行；原因：三组单测通过 monkeypatch 替换 nodes.chat 注入 Mock，节点改用 chat_stream 后若不适配会打到真实模型）：
+conf: """评测汇总：会话结束时打印各场景指标表；单测中把节点的流式调用适配到非流式 Mock。"""   模块说明更新
+conf: import pytest   新增：fixture 装饰器
+conf: from app.agent.graph import nodes   新增：节点模块（读取被替换的 nodes.chat）
+conf: @pytest.fixture(autouse=True)   所有测试自动生效
+conf: def _chat_stream_via_chat(monkeypatch):   fixture 名
+conf:     """单测通过替换 nodes.chat 注入 Mock 模型；这里让 chat_stream 复用同一 Mock，并把 content 一次性回调给 on_delta。"""   docstring
+conf:     def _chat_stream(messages, tools=None, node="unknown", model=None, on_delta=None):   与 provider.chat_stream 同签名
+conf:         response = nodes.chat(messages, tools)   调用被 Mock 的 chat（调用时取值，尊重各测试的 monkeypatch）
+conf:         content = response.choices[0].message.content   取回复文本
+conf:         if content and on_delta:   有文本且有回调
+conf:             on_delta(content)   一次性回调（仍会经过 _ThinkStream 节流与 llm_delta 推送路径）
+conf:         return response   返回同一响应对象（tool_calls/usage 不变）
+conf:     monkeypatch.setattr(nodes, "chat_stream", _chat_stream)   替换节点内的 chat_stream
+操作: 后台运行 pytest tests/test_eval.py tests/test_hitl.py tests/test_runtime.py tests/test_events.py -q（命令 werobgpokx）验证节点改动与适配器
+【V9-7-128】前端契约与工具文案（types.ts 1 行改动 + ui.ts 新增 15 行、改动 1 行）：
+types:   | 'budget_exhausted' | 'cancel_requested' | 'manual_missed' | 'llm_delta' | 'assistant_message'   事件类型联合加入两种新事件
+ui:   cancel_requested: '请求取消', manual_missed: '手册未命中', llm_delta: '思考中', assistant_message: '思考',   中文映射补齐两种新事件（Record<EventType,…> 要求全覆盖）
+ui: const TOOL: Record<string, string> = {   新增：工具名 → 中文名映射
+ui:   get_system_metrics: '检查系统指标', list_processes: '查看进程列表', get_disk_usage: '检查磁盘占用',   三个只读工具
+ui:   list_listening_ports: '查看监听端口', inspect_python_env: '检查 Python 环境',   另两个只读工具
+ui: }   映射结束
+ui: export function toolText(t: string): string { return TOOL[t] ?? t }   取工具中文名，未知回退原名
+ui: /** 工具参数摘要：JSON 对象转成「key=value」串，非 JSON 时截断前 60 字。 */   docstring
+ui: export function briefArgs(args: unknown): string {   参数摘要函数
+ui:   try {   尝试解析
+ui:     const o = JSON.parse(String(args)) as Record<string, unknown>   解析为对象
+ui:     return Object.entries(o).map(([k, v]) => `${k}=${String(v)}`).join(' ') || '无参数'   拼成 key=value，空对象显示「无参数」
+ui:   } catch {   非 JSON
+ui:     return String(args ?? '').slice(0, 60)   截断前 60 字
+ui:   }   结束
+ui: }   函数结束
+【V9-7-129】任务详情改为「流式思考 + 关键事件」（重写 TaskDetail.vue：180 行，替换 7-106 的 103 行；侧栏「任务信息 / 运行成本」15 行与 7-106 完全相同不再重列）：
+TD: <script setup lang="ts">   脚本块开始
+TD: import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'   新增 reactive（步骤/思考块需在流式追加时可响应）
+TD: import { useRoute } from 'vue-router'   当前路由
+TD: import { cancelTask, getRunReport, getTask } from '../api'   接口（不变）
+TD: import { subscribeTask } from '../sse'   SSE 订阅（不变）
+TD: import { renderMarkdown } from '../markdown'   报告渲染（不变）
+TD: import { briefArgs, duration, eventClass, eventText, fmtTime, statusClass, statusText, toolText } from '../ui'   新增 briefArgs / toolText
+TD: import type { RunEvent, RunReport, TaskResponse } from '../types'   类型（不变）
+TD: type ThinkItem = { kind: 'think'; text: string; live: boolean }   新增：思考块（live=true 表示正在流式输出）
+TD: type ToolItem = { kind: 'tool'; tool: string; args: string; result?: string }   新增：工具卡
+TD: type StepItem = ThinkItem | ToolItem   步骤下的条目联合类型
+TD: interface Step { index: number; title: string; status: 'running' | 'done'; items: StepItem[] }   新增：步骤（进行中/已完成 + 条目列表）
+TD: const route = useRoute()   路由对象
+TD: const taskId = String(route.params.id)   任务 id
+TD: const task = ref<TaskResponse | null>(null)   任务
+TD: const report = ref<RunReport | null>(null)   成本报告
+TD: const plan = ref<string[]>([])   新增：计划步骤（来自 plan_created）
+TD: const steps = ref<Step[]>([])   新增：步骤列表
+TD: const system = ref<RunEvent[]>([])   新增：系统事件（折叠显示）
+TD: const reportLive = ref('')   新增：报告实时文本（report 节点的 llm_delta 累加）
+TD: let curStep: Step | null = null   新增：当前步骤
+TD: let curThink: ThinkItem | null = null   新增：当前正在流式的思考块
+TD: let unsubscribe: (() => void) | undefined   SSE 退订函数
+TD: const ACTIVE = ['pending', 'running', 'awaiting_approval']   新增：进行中状态集合
+TD: const reportHtml = computed(() => (task.value?.result ? renderMarkdown(task.value.result) : ''))   最终报告 HTML（不变）
+TD: const liveHtml = computed(() => (task.value?.result ? '' : renderMarkdown(reportLive.value)))   新增：无最终报告时渲染实时文本
+TD: const doneCount = computed(() => steps.value.filter(s => s.status === 'done').length)   新增：已完成步骤数
+TD: const isRunning = computed(() => !!task.value && ACTIVE.includes(task.value.status))   新增：任务是否进行中
+TD: const progressPct = computed(() => `${plan.value.length ? Math.round((doneCount.value / plan.value.length) * 100) : 0}%`)   新增：进度百分比
+TD: const needApproval = computed(() => system.value.some(e => e.type === 'approval_required'))   新增：是否有待审批
+TD: const ragSources = computed(() => {   手册来源汇总（不变）
+TD:   const by = report.value?.by_rag?.by_source   取计数表
+TD:   return by ? Object.entries(by).map(([s, n]) => `${s}×${n}`).join('、') || '无' : ''   拼文案
+TD: })   结束
+TD: const reportHint = computed(() => (task.value?.status === 'failed' ? '任务失败，未生成报告' : 'Agent 正在调查，报告完成后在此显示…'))   无报告提示（不变）
+TD: function manualRefs(e: RunEvent): string {   手册引用格式化（不变）
+TD:   const refs = e.refs as { source: string; chunk_index: number }[] | undefined   取 refs
+TD:   return refs ? refs.map(r => `${r.source}#${r.chunk_index}`).join('、') : ''   拼接
+TD: }   结束
+TD: async function loadTask() {   加载任务
+TD:   task.value = await getTask(taskId)   取任务
+TD:   if (task.value.run_id && !report.value) {   有 run 且未取过报告
+TD:     report.value = await getRunReport(task.value.run_id)   取成本报告
+TD:   }   结束
+TD:   if (curStep && !isRunning.value) curStep.status = 'done'   新增：任务已终止时把当前步骤标记完成
+TD: }   函数结束
+TD: function onEvent(event: RunEvent) {   事件处理重写为按类型分流
+TD:   if (event.type === 'llm_delta') {   流式增量
+TD:     if (event.node === 'report') reportLive.value += String(event.text ?? '')   报告增量累加到实时文本
+TD:     else if (curStep) {   思考增量（归入当前步骤）
+TD:       if (!curThink || !curThink.live) {   没有正在流式的思考块则新建
+TD:         curThink = reactive<ThinkItem>({ kind: 'think', text: '', live: true })   新建 live 思考块
+TD:         curStep.items.push(curThink)   挂到当前步骤
+TD:       }   结束
+TD:       curThink.text += String(event.text ?? '')   追加文本
+TD:     }   结束
+TD:     return   不再往下处理
+TD:   }   结束
+TD:   if (event.type === 'assistant_message') {   一轮思考的完整文本（落库事件，回放时也有）
+TD:     if (curStep) {   有当前步骤
+TD:       if (!curThink) {   没有思考块（回放场景）则新建
+TD:         curThink = reactive<ThinkItem>({ kind: 'think', text: '', live: false })   新建已完成态思考块
+TD:         curStep.items.push(curThink)   挂到当前步骤
+TD:       }   结束
+TD:       curThink.text = String(event.text ?? '')   用完整文本覆盖（与流式累加结果一致）
+TD:       curThink.live = false   标记结束（details 自动折叠）
+TD:       curThink = null   清空当前指针（下次增量新建块）
+TD:     }   结束
+TD:     return   结束
+TD:   }   结束
+TD:   if (event.type === 'plan_created') {   计划生成
+TD:     plan.value = (event.plan as string[]) ?? []   保存步骤列表
+TD:     return   结束
+TD:   }   结束
+TD:   if (event.type === 'step_started') {   步骤开始
+TD:     if (curStep) curStep.status = 'done'   上一步标记完成
+TD:     curThink = null   清空思考指针
+TD:     curStep = reactive<Step>({ index: Number(event.step_index ?? steps.value.length), title: String(event.step ?? ''), status: 'running', items: [] })   新建进行中步骤
+TD:     steps.value.push(curStep)   加入列表
+TD:     return   结束
+TD:   }   结束
+TD:   if (event.type === 'tool_called') {   工具调用
+TD:     curThink = null   思考块结束
+TD:     curStep?.items.push(reactive<ToolItem>({ kind: 'tool', tool: String(event.tool ?? ''), args: String(event.args ?? ''), result: event.result ? String(event.result) : undefined }))   工具卡挂到当前步骤
+TD:     return   结束
+TD:   }   结束
+TD:   system.value.push(event)   其余事件归入系统事件
+TD:   if (['task_completed', 'task_failed', 'task_cancelled', 'state_changed'].includes(event.type)) {   终态/状态变更
+TD:     loadTask()   重新加载任务
+TD:   }   结束
+TD: }   函数结束
+TD: onMounted(() => {   挂载
+TD:   loadTask()   首次加载
+TD:   unsubscribe = subscribeTask(taskId, onEvent)   订阅事件流（回放的历史事件与实时事件走同一个 onEvent）
+TD: })   结束
+TD: onUnmounted(() => unsubscribe?.())   卸载退订
+TD: async function cancel() {   取消任务（不变）
+TD:   await cancelTask(taskId)   调接口
+TD:   loadTask()   刷新
+TD: }   结束
+TD: </script>   脚本结束
+TD: <template>   模板开始
+TD:   <main class="content task-detail">   内容区
+TD:     <div class="page-head">   页头
+TD:       <div><div class="eyebrow">INVESTIGATION</div><h1>任务详情</h1><div class="sub">{{ task?.request ?? '加载中…' }}</div></div>   小标 + 标题 + 任务原话
+TD:       <div class="actions">   操作区
+TD:         <span v-if="task" class="status" :class="statusClass(task.status)">{{ statusText(task.status) }}</span>   状态药丸
+TD:         <button v-if="isRunning" class="btn warn" @click="cancel">■ 停止任务</button>   进行中显示停止（条件改用 isRunning）
+TD:         <router-link class="btn" to="/tasks">← 返回任务列表</router-link>   返回任务列表
+TD:       </div>   操作区结束
+TD:     </div>   页头结束
+TD:     <div class="grid-detail">   两栏
+TD:       <section class="panel timeline">   左：调查过程
+TD:         <div class="section-title"><h2>调查过程</h2><span>步骤 {{ doneCount }}/{{ plan.length || steps.length || '–' }} · 实时推送</span></div>   标题改为「调查过程」+ 步骤进度
+TD:         <div class="progress" v-if="plan.length"><i :style="{ width: progressPct }"></i></div>   新增：进度条
+TD:         <ol class="plan" v-if="plan.length">   新增：计划步骤清单
+TD:           <li v-for="(s, i) in plan" :key="i" :class="{ done: i < doneCount, current: isRunning && i === doneCount }">{{ i < doneCount ? '✓' : i === doneCount && isRunning ? '▶' : '○' }} {{ s }}</li>   已完成 ✓ / 当前 ▶ / 未开始 ○
+TD:         </ol>   清单结束
+TD:         <div v-if="needApproval" class="notice warn">⚠ 有工具调用正在等待你的审批。<router-link to="/approvals">前往审批中心 →</router-link></div>   新增：待审批醒目提示
+TD:         <p v-if="steps.length === 0 && system.length === 0" class="empty">等待事件…</p>   空状态
+TD:         <div v-for="st in steps" :key="st.index" class="step" :class="st.status">   新增：步骤卡（running/done 控制圆点颜色）
+TD:           <div class="step-head">   步骤头
+TD:             <span class="tl-dot"></span>   圆点（进行中脉冲动画）
+TD:             <b>步骤 {{ st.index + 1 }} · {{ st.title }}</b>   步骤序号与标题
+TD:             <span class="status" :class="st.status === 'done' ? 'ok' : 'run'">{{ st.status === 'done' ? '已完成' : '进行中' }}</span>   步骤状态药丸
+TD:           </div>   步骤头结束
+TD:           <div class="step-body">   步骤正文
+TD:             <template v-for="(it, j) in st.items" :key="j">   遍历条目
+TD:               <details v-if="it.kind === 'think'" class="think" :class="{ live: it.live }" :open="it.live">   思考块：live 时自动展开
+TD:                 <summary>💭 思考{{ it.live ? '中…' : ` · ${it.text.length} 字` }}</summary>   标题：思考中… / 思考 · N 字
+TD:                 <p>{{ it.text }}<span v-if="it.live" class="cursor">▍</span></p>   思考文本 + 闪烁光标
+TD:               </details>   思考块结束
+TD:               <div v-else class="tool-card">   工具卡
+TD:                 <div class="tool-head">🔧 {{ toolText(it.tool) }}<code>{{ briefArgs(it.args) }}</code><span class="status ok">完成</span></div>   图标 + 中文名 + 参数摘要 + 完成药丸
+TD:                 <details v-if="it.result"><summary>查看结果</summary><pre>{{ it.result }}</pre></details>   结果折叠
+TD:               </div>   工具卡结束
+TD:             </template>   条目遍历结束
+TD:           </div>   步骤正文结束
+TD:         </div>   步骤卡结束
+TD:         <details class="system" v-if="system.length">   新增：系统事件折叠区
+TD:           <summary>系统事件（{{ system.length }}）</summary>   折叠标题
+TD:           <ul class="tl">   原时间线列表样式
+TD:             <li v-for="(e, i) in system" :key="i" class="tl-item" :class="eventClass(e.type)">   系统事件条目
+TD:               <span class="tl-dot"></span>   圆点
+TD:               <div class="tl-body">   正文
+TD:                 <div class="tl-head"><b>{{ eventText(e.type) }}</b><span v-if="e.tool" class="tl-tool">{{ toolText(String(e.tool)) }}</span><time>#{{ i + 1 }}</time></div>   事件名 + 工具名（中文）+ 序号
+TD:                 <div v-if="e.refs" class="tl-refs">手册 {{ manualRefs(e) }}</div>   手册引用
+TD:                 <details v-if="e.result"><summary>查看结果</summary><pre>{{ e.result }}</pre></details>   结果折叠
+TD:               </div>   正文结束
+TD:             </li>   条目结束
+TD:           </ul>   列表结束
+TD:         </details>   系统事件结束
+TD:       </section>   调查过程结束
+TD:       <aside>   右侧栏（任务信息 / 运行成本 15 行与 7-106 相同）
+TD:       </aside>   侧栏结束
+TD:     </div>   两栏结束
+TD:     <section class="panel report" v-if="reportHtml || liveHtml">   报告面板：有最终报告或有实时文本都显示
+TD:       <div class="section-title"><h2>调查报告</h2><span>{{ reportHtml ? '结论可追溯至证据 [E#] 与手册来源' : '正在生成…' }}</span></div>   实时时显示「正在生成…」
+TD:       <div class="markdown" v-html="reportHtml || liveHtml"></div>   优先最终报告，否则实时渲染
+TD:     </section>   报告结束
+TD:     <section class="panel report" v-else-if="task">   无任何报告时的占位
+TD:       <div class="section-title"><h2>调查报告</h2></div>   标题
+TD:       <p class="empty">{{ reportHint }}</p>   提示
+TD:     </section>   占位结束
+TD:   </main>   内容区结束
+TD: </template>   模板结束
+【V9-7-130】调查过程样式（style.css 新增 33 行；插在时间线样式之后）：
+style: /* 调查过程：进度 / 计划 / 步骤卡 / 思考块 / 工具卡 */   分节注释
+style: .progress { height: 6px; background: #edf1f6; border-radius: 4px; overflow: hidden; margin-bottom: 12px; }   进度条轨道
+style: .progress i { display: block; height: 100%; background: var(--blue); border-radius: 4px; transition: width .4s; }   进度条填充（宽度过渡）
+style: .plan { margin: 0 0 14px; padding-left: 22px; color: var(--muted); font-size: 12px; }   计划清单
+style: .plan li { margin: 3px 0; }   清单项间距
+style: .plan li.done { color: var(--green); }   已完成绿色
+style: .plan li.current { color: var(--ink); font-weight: 600; }   当前步骤加粗
+style: .notice { border-radius: 9px; padding: 10px 14px; font-size: 13px; margin-bottom: 14px; }   提示条
+style: .notice.warn { background: var(--amber2); border: 1px solid #f0d7a7; color: #916017; }   待审批琥珀色
+style: .notice a { color: var(--blue); font-weight: 600; margin-left: 6px; }   提示内链接
+style: .step { position: relative; padding: 0 0 18px 26px; }   步骤卡（左侧留圆点位）
+style: .step::before { content: ""; position: absolute; left: 6px; top: 16px; bottom: -4px; width: 2px; background: var(--line); }   步骤间竖线
+style: .step:last-of-type::before { display: none; }   末步不画线
+style: .step-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }   步骤头横排
+style: .step-head .tl-dot { top: 4px; }   圆点位置（相对 .step 定位）
+style: .step.running .tl-dot { background: var(--blue); box-shadow: 0 0 0 4px var(--blue2); animation: pulse 1.2s infinite; }   进行中圆点蓝色 + 脉冲
+style: .step.done .tl-dot { background: var(--green); }   已完成圆点绿色
+style: @keyframes pulse { 50% { box-shadow: 0 0 0 8px rgba(50, 104, 200, .15); } }   脉冲扩散动画
+style: .step-body { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }   步骤正文纵向排列
+style: .think { background: #f7f9fd; border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; font-size: 12px; }   思考块浅底卡片
+style: .think summary { font-size: 12px; color: #6b7a90; }   思考块标题
+style: .think p { margin-top: 6px; color: #40516a; line-height: 1.6; }   思考正文
+style: .think.live { border-color: #c9d9f5; }   流式中边框偏蓝
+style: .cursor { color: var(--blue); animation: blink 1s steps(2) infinite; }   光标闪烁
+style: @keyframes blink { 50% { opacity: 0; } }   闪烁关键帧
+style: .tool-card { border: 1px solid var(--line); border-radius: 9px; padding: 8px 12px; font-size: 12px; }   工具卡
+style: .tool-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }   工具头横排
+style: .tool-head code { font-family: var(--mono); font-size: 11px; color: var(--muted); }   参数摘要等宽
+style: .tool-head .status { margin-left: auto; }   完成药丸靠右
+style: .system { margin-top: 8px; }   系统事件折叠区
+style: .system > summary { font-size: 12px; }   折叠标题
+【验证】npm run build 首轮报 TS2739（EVENT 映射缺少两种新事件）→ 补齐后通过，2.43 秒；产物 index-CGRbo9NM.css 11.17 kB、index-BC2EtFsG.js 118.47 kB
+【验证】单测（后台 werobgpokx）：pytest tests/test_eval.py tests/test_hitl.py tests/test_runtime.py tests/test_events.py → 14 passed（23.5 秒），8 个评测场景 success=8/8（Mock 经适配器走 chat_stream 路径，_ThinkStream / llm_delta 推送均执行）
+操作: 重启后端（停 oxphnbzalc，后台启动 spzbfeottn，约 105 秒就绪）；真实冒烟——POST 任务「查看 C 盘剩余空间，一句话说明」→ SSE 在 +9.3s 收到首条 llm_delta（node=execute，text「我来」）→ 但 +10.3s task_failed；落库统计：llm_delta 0 条（瞬时事件未落库 ✓）、其余 7 条正常
+【修正 7-123】流式结果还原工具调用对象缺少必填字段（1 行改动；后端日志 pydantic ValidationError: ChatCompletionMessageFunctionToolCall.type Field required——单测经适配器未覆盖该构造分支）：
+llm:             tool_calls = [ChatCompletionMessageToolCall(id=c["id"], type="function", function=Function(name=c["name"], arguments=c["arguments"]))   补上 type="function"
+【验证】ruff 通过；venv python 直接构造 ChatCompletionMessageToolCall(id, type="function", function=Function(...)) → model_dump 正常
+操作: 再次重启后端（停 spzbfeottn，后台启动 zsmwkimhti，约 105 秒就绪）；真实冒烟——POST 任务「查看 C 盘剩余空间，一句话说明」(d10d50b1) → SSE 事件统计：llm_delta 39 条（思考流首条 +6.7s「我来检查各个磁盘分区的使用情况…」）、assistant_message 5、tool_called 7、step_started 3、report 流首条 +19.5s（共 363 字）、task_completed；+26.1s 完成，报告以「# C 盘空间检查报告 / ## 结论」开头；落库统计：llm_delta 0 条（瞬时事件不落库 ✓），assistant_message 5 条（回放可见）
+操作: 内置浏览器打开 /tasks/d10d50b1?…?v=20（新包 index-BC2EtFsG.js）回放验证：进度条 100%、计划 3 条全 ✓、步骤 3/3 已完成（绿色圆点）、思考块 5 个（折叠为「思考 · N 字」）、工具卡 7 张（「检查磁盘占用 path=C: 完成」）、系统事件折叠「系统事件（7）」、报告已渲染；截图确认页头 / 进度条 / 计划清单 / 步骤卡样式正常。首轮冒烟失败任务 83e36007 保留在列表中（状态「失败」）
