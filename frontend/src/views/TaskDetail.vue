@@ -59,7 +59,7 @@ async function cancel() {
       <div class="actions">
         <span v-if="task" class="status" :class="statusClass(task.status)">{{ statusText(task.status) }}</span>
         <button v-if="task && (task.status === 'running' || task.status === 'awaiting_approval')" class="btn warn" @click="cancel">■ 停止任务</button>
-        <router-link class="btn" to="/">← 返回工作台</router-link>
+        <router-link class="btn" to="/tasks">← 返回任务列表</router-link>
       </div>
     </div>
     <div class="grid-detail">

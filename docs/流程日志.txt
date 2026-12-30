@@ -4971,3 +4971,11 @@ style: .table td.muted { white-space: nowrap; }   补充（1 行）：创建时�
 【验证】npm run build → 通过，4.41 秒（加 nowrap 后重建）；产物 index-44hosnre.css、index-Cf_3-b3A.js 114.86 kB
 【验证】内置浏览器打开 /tasks?v=13（新包 index-Cf_3-b3A.js）：h1「最近调查任务」、面包屑「Workspace / 最近调查任务」、表格 12 行且首行状态「已完成」、侧栏导航项「最近调查任务 12」处于 active、侧栏内联列表已不存在、无错误提示；截图确认列表页渲染（窄屏下时间列已不折行）
 操作: 系统浏览器打开 http://127.0.0.1:8000/tasks?v=14 供用户查看；侧栏「最近调查任务」点击即进入该页
+操作: 按指示提交推送——git add -A（含 static 新产物 index-BVZl5T2u.js / index-CZWJh3NC.css，旧产物删除）→ commit 862a849「前端视觉改版 + 工作台趋势图 + 任务列表页（…）、流程日志 7-101～7-121」→ push 6e170ef..862a849 main -> main 成功（本条记录在下次提交入库）
+操作: 用户要求：进入任务详情（/tasks/:id）时侧栏应保持「最近调查任务」高亮，不要切到「工作台」
+【V9-7-122】详情页侧栏归属修正（3 行改动，App.vue 2 行 + TaskDetail.vue 1 行）：
+App:         <router-link to="/" class="nav-link" :class="{ active: route.path === '/' }"><span class="ico">▦</span>工作台</router-link>   「工作台」仅在 / 高亮（去掉 || onTask）
+App:         <router-link to="/tasks" class="nav-link" :class="{ active: route.path === '/tasks' || onTask }"><span class="ico">☷</span>最近调查任务<span v-if="tasks.length" class="badge info">{{ tasks.length }}</span></router-link>   「最近调查任务」在 /tasks 及任务详情页高亮
+TD:         <router-link class="btn" to="/tasks">← 返回任务列表</router-link>   详情页返回按钮改回任务列表（与新的导航结构一致）
+【验证】npm run build → 通过，2.15 秒；内置浏览器打开 /tasks/5c3e9f69-…?v=15（新包 index-D93Ahg4w.js）：侧栏仅「最近调查任务」高亮、返回按钮「← 返回任务列表」指向 /tasks、面包屑「Workspace / 任务详情」
+操作: 用户要求「工作台新建调查任务时直接跳转到最近调查任务里的详情」——代码上工作台提交后本就 router.push 到 /tasks/:id（7-105 未改），配合 7-122 详情页归属「最近调查任务」即满足；做端到端验证：内置浏览器在工作台填写「检查 C 盘剩余空间，简单说明即可」并点击「开始调查」→ 页面跳转 /tasks/6ea2ca28-…，侧栏高亮「最近调查任务」、状态药丸「调查中」、返回按钮指向 /tasks（新增 1 条真实任务，由后端继续执行）

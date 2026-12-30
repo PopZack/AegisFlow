@@ -32,9 +32,9 @@ onUnmounted(() => window.clearInterval(timer))
       <div class="brand"><div class="logo">A</div><div><strong>AegisFlow</strong><small>PERSONAL AI ADMIN</small></div></div>
       <nav class="nav">
         <div class="nav-label">WORKSPACE</div>
-        <router-link to="/" class="nav-link" :class="{ active: route.path === '/' || onTask }"><span class="ico">▦</span>工作台</router-link>
+        <router-link to="/" class="nav-link" :class="{ active: route.path === '/' }"><span class="ico">▦</span>工作台</router-link>
         <router-link to="/approvals" class="nav-link" :class="{ active: route.path === '/approvals' }"><span class="ico">✓</span>审批中心<span v-if="pending" class="badge">{{ pending }}</span></router-link>
-        <router-link to="/tasks" class="nav-link" :class="{ active: route.path === '/tasks' }"><span class="ico">☷</span>最近调查任务<span v-if="tasks.length" class="badge info">{{ tasks.length }}</span></router-link>
+        <router-link to="/tasks" class="nav-link" :class="{ active: route.path === '/tasks' || onTask }"><span class="ico">☷</span>最近调查任务<span v-if="tasks.length" class="badge info">{{ tasks.length }}</span></router-link>
       </nav>
       <div class="side-bottom"><span class="online"></span>本机 Agent 在线<br><span style="padding-left:13px">Local Runtime · v0.1.0</span></div>
     </aside>
