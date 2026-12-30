@@ -4046,6 +4046,20 @@ pipeline:     return rerank(query, fused, top_k)   再重排取 top-k
 【V9-7-80】规划节点传入 run_id（1 行，获批）：
 nodes:         chunks = retrieve(state["request"], run_id=state["run_id"])   检索明细随 run 落库
 【验证】py_compile OK + ruff All checks passed（app/）
+【验证】检索链路首次后台验证失败：脚本直接调用 import_manuals，而生产库尚未补列（doc_hash 由 ensure_columns 在后端 lifespan 中补），报 no such column: manual_chunks.doc_hash；属验证脚本缺少迁移前置，非代码缺陷；改为脚本内先 create_all + ensure_columns 再验证
+【V9-7-81】版本戳：graph_version / prompt_version 写入 agent_runs（11 行，获批；V9 7.13 第 2 步）：
+agent-init: """Agent 包级常量：图与提示词版本戳，写入 agent_runs 供任务详情追溯（V9 7.13 第 2 步）。"""   原空包文件加模块说明
+agent-init: from hashlib import sha1   哈希
+agent-init: from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT   导入三段提示词（prompts 无 app 内依赖，无循环）
+agent-init: GRAPH_VERSION = "v9-2026-12"   图版本常量（结构变更时手动递增）
+agent-init: PROMPT_VERSION = sha1((SYSTEM_PROMPT + PLAN_PROMPT + REPORT_PROMPT).encode("utf-8")).hexdigest()[:8]   提示词版本 = 三段文本 SHA1 前 8 位（改提示词自动变化）
+models:     graph_version: Mapped[str] = mapped_column(String(20), default="")   AgentRun 加图版本列
+models:     prompt_version: Mapped[str] = mapped_column(String(12), default="")   AgentRun 加提示词版本列
+schema-update:     ("agent_runs", "graph_version", "VARCHAR(20) DEFAULT ''"), / ("agent_runs", "prompt_version", "VARCHAR(12) DEFAULT ''"),   旧库幂等补列两条
+runner: from app.agent import GRAPH_VERSION, PROMPT_VERSION   导入版本常量（置于 graph.workflow 之前，字母序）
+runner:         session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model,   建 run 时写入版本（原单行拆两行）
+runner:                              graph_version=GRAPH_VERSION, prompt_version=PROMPT_VERSION))   版本字段
+【验证】py_compile OK + ruff All checks passed（app/）
 【V9-7-82】报告扩展：by_rag 与 versions（8 行，获批；V9 7.13 第 3 步）：
 runs: from app.db.models import AgentRun, LlmCall, RagRetrieval, ToolCall   导入检索明细模型
 runs:     retrievals = session.scalars(select(RagRetrieval).where(RagRetrieval.run_id == run_id)).all()   取本 run 检索明细
@@ -4240,18 +4254,6 @@ redact:     """按键名脱敏字典：键名精确命中敏感键则值整体�
 redact:     return {k: ("***" if _KEY.match(k.strip()) else …   search 改 match（精确）
 【验证】ruff 通过；脚本——"token=50000 seconds=3" 原样保留；"Authorization: Bearer abc123" → "Authorization: ***"；"api_key=sk-123,x=1" → "api_key=***,x=1"；带引号值与 password= 均脱敏；redact_obj({"tokens": 50000, "token": "t0k"}) → tokens 保留、token 遮蔽
 操作: 停旧后端、重启（约 240 秒就绪）；最终冒烟——healthz 200（db ok / model ok / index_chunks 8）；首页与深链接 200；POST 201 → completed；报告含 [手册:docker_issues.md#0] 来源行与 12 个 [E] 引用、无校验告警；/runs by_rag 8 条（top-1 docker_issues.md#0）、versions {graph: v9-2026-12, prompt: 3867ad90}；SSE knowledge_loaded 带 refs
-【验证】检索链路首次后台验证失败：脚本直接调用 import_manuals，而生产库尚未补列（doc_hash 由 ensure_columns 在后端 lifespan 中补），报 no such column: manual_chunks.doc_hash；属验证脚本缺少迁移前置，非代码缺陷；改为脚本内先 create_all + ensure_columns 再验证
-【V9-7-81】版本戳：graph_version / prompt_version 写入 agent_runs（11 行，获批；V9 7.13 第 2 步）：
-agent-init: """Agent 包级常量：图与提示词版本戳，写入 agent_runs 供任务详情追溯（V9 7.13 第 2 步）。"""   原空包文件加模块说明
-agent-init: from hashlib import sha1   哈希
-agent-init: from app.agent.prompts import PLAN_PROMPT, REPORT_PROMPT, SYSTEM_PROMPT   导入三段提示词（prompts 无 app 内依赖，无循环）
-agent-init: GRAPH_VERSION = "v9-2026-12"   图版本常量（结构变更时手动递增）
-agent-init: PROMPT_VERSION = sha1((SYSTEM_PROMPT + PLAN_PROMPT + REPORT_PROMPT).encode("utf-8")).hexdigest()[:8]   提示词版本 = 三段文本 SHA1 前 8 位（改提示词自动变化）
-models:     graph_version: Mapped[str] = mapped_column(String(20), default="")   AgentRun 加图版本列
-models:     prompt_version: Mapped[str] = mapped_column(String(12), default="")   AgentRun 加提示词版本列
-schema-update:     ("agent_runs", "graph_version", "VARCHAR(20) DEFAULT ''"), / ("agent_runs", "prompt_version", "VARCHAR(12) DEFAULT ''"),   旧库幂等补列两条
-runner: from app.agent import GRAPH_VERSION, PROMPT_VERSION   导入版本常量（置于 graph.workflow 之前，字母序）
-runner:         session.add(AgentRun(id=run_id, task_id=task_id, model=settings.llm_model,   建 run 时写入版本（原单行拆两行）
-runner:                              graph_version=GRAPH_VERSION, prompt_version=PROMPT_VERSION))   版本字段
-【验证】py_compile OK + ruff All checks passed（app/）
+操作: git add -A → commit fdd0fc8「V9 收尾：RAG 评测自带索引、报告追加手册来源行、脱敏规则收紧（精确键名/数字计数保留）、流程日志 7-98～7-100」→ push db47fd9..fdd0fc8 main -> main 成功（本条记录在下次提交入库）；清理 %TEMP% 下三个冒烟脚本
 
+操作: 修正流程日志错位——7-81 块（含其验证行共 14 行）因 7-82 以 7-80 验证行为锚点插入而被挤到文件末尾，现移回 7-80 验证行之后（L4049-L4062），其余各批顺序未变
