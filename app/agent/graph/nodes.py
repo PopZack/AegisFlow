@@ -170,6 +170,8 @@ def report_node(state: GraphState) -> dict:
     violation = ConclusionPolicy.validate(report, incident)
     if violation:
         report += f"\n\n> ⚠ 结论校验未通过：{violation}"
+    if state.get("rag_context"):
+        report += "\n\n---\n参考手册：" + "、".join(f"[手册:{c['source']}#{c['chunk_index']}]" for c in state["rag_context"])
     return {"report": report, "total_tokens": state["total_tokens"] + response.usage.total_tokens}
 
 

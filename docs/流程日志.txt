@@ -4209,6 +4209,37 @@ labels:   {"query": "切换窗口慢程序无响应硬盘灯常亮", "source": "
 labels:   {"query": "C 盘剩余空间低于 10% 系统变慢", "source": "windows_lag.md"},   替换「系统运行很慢怎么优化」（对应「磁盘空间不足」段）
 【V9-7-96】README 增加「数据库与升级」说明（文档 5 行，获批；V9 7.14 第 1 步「旧库升级路径写进 README」）：
 readme: ## 数据库与升级（Alembic 基线与升级命令 / 旧库启动自动补列与 backup 快照 / 手册增量索引与 healthz / APP_TOKEN 认证说明）   文档段，非代码
+【V9-7-97】提交前整理 .gitignore（4 行，按指示「先提交推送」）：
+gitignore: node_modules/   前端依赖目录此前未被忽略（避免误提交）
+gitignore: test_cost.db / test_events.db / test_memory.db   三个测试产生的 SQLite 文件
+操作: git add -A → 91 个文件、+5711/−516，node_modules 确认未被纳入；git commit → db47fd9「V9：六层分层 + 评测 + RAG 混合检索 + 可观测性 + 工程化（…）」；git push → 6717ac7..db47fd9 main -> main 推送成功
+操作: 用户中止了 Recall@3 复跑；推送后改为运行全量 pytest -q（单测 22 + 评测 8 + RAG 20，后台）
+【验证】全量首轮 → 27 passed，20 failed（414 秒）：失败项为全部 20 条 RAG 标注查询且均返回空命中。根因：tests/test_cost.py 在模块导入时设置 os.environ["DATABASE_URL"]=test_cost.db，pytest 按字母序最先收集它，整个进程的 settings.database_url 都指向该测试库，而测试库从未导入手册；单独运行 test_rag_eval 时读真实库（8 个分块）故能命中。检查真实库：manual_chunks 8 行、向量完整、alembic_version=67e503b00602
+【V9-7-98】RAG 评测自带索引（9 行，获批范围内修正；消除对其他测试模块库状态的依赖）：
+rag-eval: from app.db.database import engine / from app.db.models import Base / from app.db.schema_update import ensure_columns   导入建表/补列所需对象
+rag-eval: from app.rag.pipeline import import_manuals, retrieve   导入改为含增量导入
+rag-eval: @pytest.fixture(scope="session", autouse=True)   会话级自动 fixture
+rag-eval: def _init_index():   初始化索引
+rag-eval:     """评测自带索引：在当前测试库建表补列并增量导入手册（不依赖其他模块设置的 DATABASE_URL）。"""   docstring
+rag-eval:     Base.metadata.create_all(engine)   建缺失表
+rag-eval:     ensure_columns(engine)   幂等补列
+rag-eval:     import_manuals()   增量导入（哈希未变则 0 次向量化）
+操作: 重跑全量 pytest -q -s（后台，命令 ggakfupevx）；通过后按指示重启后端并冒烟
+【验证】全量 pytest -q -s → 47 passed（328 秒）：单测 + 8 评测场景（合计 success=8/8 avg_tokens=52 avg_seconds=2.2）+ 20 条 RAG 标注 Recall@3 全部通过（标注修正后 20/20）
+操作: 启动后端（约 190 秒就绪）；冒烟——healthz 200 {db: ok, model: ok, index_chunks: 8}；首页 200 text/html 含 #app；深链接 200；建任务首次因沙箱禁止写 /tmp 失败、第二次因 Git Bash 传中文 argv 编码被破坏返回 400，改用 JSON \u 转义请求体后 201 → completed；报告引用 [E1]…[E11] 无校验告警；/runs by_rag 记录 8 条候选、top-1 docker_issues.md#0（0.655）；SSE knowledge_loaded 带 refs，无 manual_missed；但模型未按提示词写 [手册:…] 标记
+【V9-7-99】报告末尾由代码追加手册来源行（2 行，获批范围内；V9 ⑨ 验收「报告中出现来源标记」改为确定性保证，不依赖模型遵守提示词）：
+nodes:     if state.get("rag_context"):   有手册命中时
+nodes:         report += "\n\n---\n参考手册：" + "、".join(f"[手册:{c['source']}#{c['chunk_index']}]" for c in state["rag_context"])   追加来源行（置于结论校验之后，不影响 [E] 引用校验）
+【验证】桩脚本——rag_context 两条时报告以「---\n参考手册：[手册:docker_issues.md#0]、[手册:windows_lag.md#1]」结尾；rag_context 为空时不追加
+【V9-7-100】收紧脱敏规则（6 行改动，获批范围内修正；后端日志出现「预算耗尽：token=***」——预算计数被误当密钥）：
+redact: _KEY = re.compile(r"^(api[_-]?key|token|access_token|refresh_token|password|authorization|secret)$", re.IGNORECASE)   键名改为精确匹配（tokens 不再命中）
+redact: _PAIR = …("(?:Bearer\s+)?[^"'\s,;&]+")…   值改为「可选 Bearer 前缀 + 非空白串」（既能整段遮蔽 Bearer 令牌，又不会把「50000 seconds=3」整体吞掉）
+redact:     """把 key: value / key=value 形式的敏感值替换为 ***（保留键名与引号）；纯数字值视为计数不脱敏。"""   docstring 更新
+redact:     return _PAIR.sub(lambda m: m.group(0) if m.group(3).isdigit() else f"{m.group(1)}{m.group(2)}***", text)   纯数字值原样保留
+redact:     """按键名脱敏字典：键名精确命中敏感键则值整体替换为 ***，字符串值再做文本脱敏。"""   docstring 更新
+redact:     return {k: ("***" if _KEY.match(k.strip()) else …   search 改 match（精确）
+【验证】ruff 通过；脚本——"token=50000 seconds=3" 原样保留；"Authorization: Bearer abc123" → "Authorization: ***"；"api_key=sk-123,x=1" → "api_key=***,x=1"；带引号值与 password= 均脱敏；redact_obj({"tokens": 50000, "token": "t0k"}) → tokens 保留、token 遮蔽
+操作: 停旧后端、重启（约 240 秒就绪）；最终冒烟——healthz 200（db ok / model ok / index_chunks 8）；首页与深链接 200；POST 201 → completed；报告含 [手册:docker_issues.md#0] 来源行与 12 个 [E] 引用、无校验告警；/runs by_rag 8 条（top-1 docker_issues.md#0）、versions {graph: v9-2026-12, prompt: 3867ad90}；SSE knowledge_loaded 带 refs
 【验证】检索链路首次后台验证失败：脚本直接调用 import_manuals，而生产库尚未补列（doc_hash 由 ensure_columns 在后端 lifespan 中补），报 no such column: manual_chunks.doc_hash；属验证脚本缺少迁移前置，非代码缺陷；改为脚本内先 create_all + ensure_columns 再验证
 【V9-7-81】版本戳：graph_version / prompt_version 写入 agent_runs（11 行，获批；V9 7.13 第 2 步）：
 agent-init: """Agent 包级常量：图与提示词版本戳，写入 agent_runs 供任务详情追溯（V9 7.13 第 2 步）。"""   原空包文件加模块说明

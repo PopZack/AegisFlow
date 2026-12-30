@@ -3,18 +3,18 @@
 import logging
 import re
 
-_KEY = re.compile(r"api[_-]?key|token|password|authorization|secret", re.IGNORECASE)
-_PAIR = re.compile(r"""(["']?\b(?:api[_-]?key|token|password|authorization|secret)\b["']?\s*[:=]\s*)(["']?)([^"'\n,;&]+)""", re.IGNORECASE)
+_KEY = re.compile(r"^(api[_-]?key|token|access_token|refresh_token|password|authorization|secret)$", re.IGNORECASE)
+_PAIR = re.compile(r"""(["']?\b(?:api[_-]?key|token|password|authorization|secret)\b["']?\s*[:=]\s*)(["']?)((?:Bearer\s+)?[^"'\s,;&]+)""", re.IGNORECASE)
 
 
 def redact(text: str) -> str:
-    """把 key: value / key=value 形式的敏感值替换为 ***（保留键名与引号）。"""
-    return _PAIR.sub(lambda m: f"{m.group(1)}{m.group(2)}***", text)
+    """把 key: value / key=value 形式的敏感值替换为 ***（保留键名与引号）；纯数字值视为计数不脱敏。"""
+    return _PAIR.sub(lambda m: m.group(0) if m.group(3).isdigit() else f"{m.group(1)}{m.group(2)}***", text)
 
 
 def redact_obj(data: dict) -> dict:
-    """按键名脱敏字典：键名命中则值整体替换为 ***，字符串值再做文本脱敏。"""
-    return {k: ("***" if _KEY.search(k) else redact(v) if isinstance(v, str) else v) for k, v in data.items()}
+    """按键名脱敏字典：键名精确命中敏感键则值整体替换为 ***，字符串值再做文本脱敏。"""
+    return {k: ("***" if _KEY.match(k.strip()) else redact(v) if isinstance(v, str) else v) for k, v in data.items()}
 
 
 class RedactFilter(logging.Filter):
