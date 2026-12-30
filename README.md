@@ -1,72 +1,124 @@
-# AegisFlow — 个人电脑 AI 管家
+# AegisFlow
 
-本机只读调查 Agent：接收自然语言任务，规划调查步骤，调用只读工具采集系统证据，生成排查报告。默认安全（只读优先、白名单、高风险审批、Token 预算）。
+一个装在你自己电脑上的"AI 管家"。电脑卡了、C 盘红了、端口被占了、Python 环境报错了——你用一句话告诉它哪儿不对劲，它自己去查，然后给你一份有理有据的排查报告。
 
-## 架构
+它只看不改：查问题的时候只读取系统信息，不会删你的文件、不会改你的设置。真要做什么有风险的事，必须你亲手点"批准"才会执行。
 
-- **Agent**：LangGraph Plan-and-Execute（plan → execute×N → report），受限 ReAct 调工具
-- **安全 Harness**：工具白名单注册、参数校验、高风险审批单、指纹去重、Token Budget、无进展熔断
-- **MCP**：独立 stdio Server 暴露只读工具；Client 发现后按白名单注册（本地优先）
-- **Skill**：关键词匹配场景技能，领域经验注入规划提示词
-- **RAG**：docs/manual/*.md 分块 → 本地 sentence-transformers 向量化 → 余弦检索注入
-- **Memory**：任务完成后 LLM 提取已确认经验（置信度 + TTL 30 天），相似任务召回注入
-- **Trace**：LLM/工具分层轨迹落库，Run 成本报告 API（耗时/Token/失败点/成本）
-- **Web**：FastAPI + SSE 实时事件流 + 前端工作台
+## 它是怎么干活的
 
-## 快速开始
+1. 你提问，比如"电脑最近很卡，帮我看看"。
+2. 它先翻一遍你放在 `docs/manual/` 里的排查手册，看看有没有现成的经验可用。
+3. 然后列一个调查计划（一般 3 到 6 步），一步步执行：查 CPU、内存、磁盘、进程、端口、Python 环境……
+4. 每一步做了什么、查到了什么，页面上实时显示，你可以随时点"停止"。
+5. 最后写一份报告：结论是什么、依据是哪几条数据、参考了手册的哪一段。
+
+## 界面里有什么
+
+- **工作台**：看电脑当前状态（CPU、内存、C 盘），最近 30 分钟的资源曲线，输入框里写下你的问题。
+- **最近调查任务**：历史任务列表，点进去能回看每一步过程和报告。
+- **审批中心**：当它想执行一个有风险的操作时，会先在这里排队等你批准或拒绝。
+
+## 跑起来
+
+需要准备：
+
+- Windows 10 或 11（查磁盘、进程的方式是按 Windows 写的）
+- Python 3.12 或更新
+- [uv](https://docs.astral.sh/uv/)（Python 的包管理工具，装依赖用它）
+- 一个大模型的接口地址和密钥（OpenAI 兼容格式即可，默认配置是智谱的 glm）
+
+三步：
 
 ```bash
-uv sync                          # 1. 安装依赖
-cp .env.example .env             # 2. 配置（填入 LLM_API_KEY）
-uv run uvicorn app.main:app --port 8000   # 3. 启动
-# 打开 http://127.0.0.1:8000 工作台
+uv sync                                   # 装依赖
+cp .env.example .env                      # 复制配置模板，然后把 LLM_API_KEY 换成你自己的
+uv run uvicorn app.main:app --port 8000   # 启动
 ```
 
-Docker 方式：
+启动后打开 http://127.0.0.1:8000 就能看到工作台。
+
+第一次启动会比较慢（一两分钟），因为它要加载一个本地的小模型，用来理解手册和问题的意思，之后就好了。想确认是否启动完成，访问 http://127.0.0.1:8000/api/v1/system/healthz，看到 `"db": "ok"` 就行。
+
+也可以用 Docker：
 
 ```bash
 docker compose up --build
 ```
 
-## 数据库与升级
+## 可以改的配置
 
-- 表结构由 Alembic 管理：基线 `migrations/versions/67e503b00602_baseline_v9.py`；`uv run alembic current` 查看版本，`uv run alembic upgrade head` 升级。
-- 旧库升级：启动时自动幂等补列（`ensure_columns`）并建缺失表；启动前会在 `backup/` 生成 SQLite 快照（保留最近 7 份）。
-- 手册索引为增量更新：仅内容哈希变化的手册会重新向量化；`GET /api/v1/system/healthz` 可查看索引条数与模型连通性。
-- 接口认证：设置环境变量 `APP_TOKEN` 后，`/api/v1/tasks`、`/api/v1/approvals`、`/api/v1/runs` 需 `Authorization: Bearer <token>`，SSE 可用 `?token=`；不设置则关闭认证。
+配置都在 `.env` 文件里，常用的几项：
 
-## 测试
+| 配置项 | 作用 | 默认值 |
+|---|---|---|
+| `LLM_API_KEY` | 大模型密钥 | 必填 |
+| `LLM_BASE_URL` | 大模型接口地址，OpenAI 兼容格式都能用 | 智谱 |
+| `LLM_MODEL` | 干活的模型 | `glm-5.3` |
+| `LLM_PRICE_PER_1K` | 模型每千字的价格，用来算每次任务花了多少钱 | `0.002` |
+| `AGENT_MAX_STEPS` | 一个任务最多分几步 | `12` |
+| `APP_TOKEN` | 填了之后，调接口要带上这个口令；不填就是不设防（只在本机用可以不填） | 空 |
+
+还有几个不常动的：`TOKEN_BUDGET`（一个任务最多花多少模型额度，默认 5 万）、`AGENT_MAX_SECONDS`（一个任务最长跑几秒，默认 300）、`DATABASE_URL`（数据存在哪，默认是当前目录的 `aegisflow.db`）。
+
+## 给它加"经验"
+
+`docs/manual/` 里放的是排查手册，一个 Markdown 文件一个主题，比如 `docker_issues.md`、`windows_lag.md`。它每次接任务都会先在这些手册里找相关段落，再把找到的内容用在调查和写报告里，报告末尾会注明参考了哪本手册的哪一段。
+
+想让它更懂某类问题，直接往这个目录里加一个 `.md` 文件就行，不用改代码。重启后会自动读取新文件；老文件内容没变，就不会重复处理。
+
+任务跑完以后，它还会把这次确认有效的经验记下来（存在数据库里，30 天后自动过期），下次遇到类似问题会先用上。
+
+## 数据和升级
+
+- 所有数据都在一个 SQLite 数据库文件里（默认 `aegisflow.db`），包括任务、过程记录、审批记录、经验等，不需要另外装数据库。
+- 每次启动前会在 `backup/` 目录里留一份快照，最多保留 7 份，升级出了问题可以从这里拿回来。
+- 数据库表结构有版本记录。升级代码后执行 `uv run alembic upgrade head` 即可；老版本留下的库也能直接启动，程序会自动补上缺的字段。
+
+## 跑测试
 
 ```bash
-uv run pytest tests/test_eval.py -v   # 场景回归（Mock Model，零 LLM 调用）
+uv run pytest tests/test_eval.py -v     # 8 个模拟场景，不花模型额度
+uv run pytest -q                       # 全部测试，含手册检索效果评测（要加载本地模型，约 5 分钟）
 ```
 
-## API
-
-| 方法 | 路径 | 说明 |
-|---|---|---|
-| POST | /api/v1/tasks | 提交调查任务 |
-| GET | /api/v1/tasks/{id} | 查任务状态与报告 |
-| GET | /api/v1/tasks/{id}/events | SSE 实时事件流 |
-| GET | /api/v1/runs/{run_id} | Run 成本报告 |
-| POST | /api/v1/approvals/{id}/approve | 审批高风险工具调用 |
-
-## 项目结构
+## 目录说明
 
 ```
 app/
-  agent/    LangGraph 工作流（plan/execute/report 节点）
-  api/      FastAPI 路由（tasks/approvals/runs）
-  core/     配置/日志/事件总线/Trace
-  db/       SQLAlchemy 模型（8 张表）与会话
-  llm/      OpenAI 兼容 Provider（重试 + Trace）
-  mcp/      MCP Client（发现/白名单/注册）
-  mcp_server/  独立 MCP Server（stdio）
-  memory/   经验提取与召回
-  rag/      手册分块/向量化/检索
-  skills/   场景技能匹配
-  tools/    只读工具与注册中心
-static/     前端工作台
-tests/      评测场景与回归测试
-docs/manual/  故障手册（RAG 素材）
+  agent/        核心：接任务、列计划、逐步执行、写报告
+  api/          网页和程序之间的接口
+  core/         配置、日志、事件推送
+  db/           数据库表定义
+  llm/          调用大模型（含重试和用量记录）
+  mcp/          通过 MCP 协议接入外部工具
+  mcp_server/   把自带的只读工具也通过 MCP 协议提供给别的程序用
+  memory/       任务经验的记录和召回
+  rag/          排查手册的切分、向量化、检索
+  skills/       按关键词识别问题类型，给规划器补充领域提示
+  tools/        只读工具（CPU、内存、磁盘、进程、端口、Python 环境）
+static/         编译好的网页
+frontend/       网页源码（Vue 3）
+tests/          测试
+docs/manual/    排查手册
+docs/           设计文档和开发流程日志
+migrations/     数据库表结构的升级脚本
 ```
+
+## 接口
+
+| 方法 | 地址 | 干什么 |
+|---|---|---|
+| POST | /api/v1/tasks | 提交一个调查任务 |
+| GET | /api/v1/tasks/{id} | 查任务状态和报告 |
+| GET | /api/v1/tasks/{id}/events | 实时推送任务过程 |
+| GET | /api/v1/runs/{run_id} | 查一次任务花了多少模型调用和费用 |
+| POST | /api/v1/approvals/{id}/decision | 批准或拒绝一个待审批操作 |
+| GET | /api/v1/system/overview | 电脑当前状态 |
+| GET | /api/v1/system/metrics/history | 最近 30 分钟的 CPU、内存采样 |
+
+如果设置了 `APP_TOKEN`，调用这些接口要在请求头里带上 `Authorization: Bearer <你的口令>`。
+
+## 要注意的
+
+- 报告里的数据都是真从你电脑上读出来的，但结论是大模型写的，可能有偏差，重要操作前自己再核对一下。
+- 它只会读取信息。如果你的问题需要"修改"才能解决（比如清理文件），它会在报告里给建议，但不会自己动手。
