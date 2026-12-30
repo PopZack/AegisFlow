@@ -1,6 +1,6 @@
 /** API 层：fetch 封装 + 类型化请求函数（对应后端 B1–B8）。 */
 
-import type { Approval, RunReport, SystemOverview, TaskListResponse, TaskResponse } from './types'
+import type { Approval, MetricPoint, RunReport, SystemOverview, TaskListResponse, TaskResponse } from './types'
 
 const BASE = '/api/v1'
 
@@ -48,4 +48,8 @@ export function getRunReport(runId: string): Promise<RunReport> {
 
 export function getSystemOverview(): Promise<SystemOverview> {
   return request('/system/overview')
+}
+
+export function getMetricsHistory(minutes = 30): Promise<MetricPoint[]> {
+  return request(`/system/metrics/history?minutes=${minutes}`)
 }

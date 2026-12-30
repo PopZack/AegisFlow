@@ -11,6 +11,7 @@ from sqlalchemy import delete, func, select
 
 from app.api.routers import approvals, runs, system, tasks
 from app.core.logging import setup_logging
+from app.core.metrics_history import sample_forever
 from app.db.database import SessionLocal, engine
 from app.db.models import AgentRun, Base, RunEvent, Task, utc_now
 from app.db.schema_update import ensure_columns
@@ -79,12 +80,14 @@ async def lifespan(app: FastAPI):
     _cleanup_orphan_runs()
     _cleanup_old_events()
     cleanup = asyncio.create_task(_daily_cleanup())
+    metrics = asyncio.create_task(sample_forever())
     import_manuals()
     await discover_and_register()
     try:
         yield
     finally:
         cleanup.cancel()
+        metrics.cancel()
 
 
 app = FastAPI(title="AegisFlow", version="0.1.0", lifespan=lifespan)
@@ -104,8 +107,8 @@ app.include_router(system.router)
 
 @app.get("/{full_path:path}")
 def spa_fallback(full_path: str):
-    """SPA 兜底：static 内文件直接返回，否则回 index.html（深链接/刷新）。"""
+    """SPA 兜底：static 内文件直接返回，否则回 index.html（深链接/刷新）；入口页禁用缓存，避免前端升级后浏览器仍加载旧 JS。"""
     target = (STATIC_ROOT / full_path).resolve()
     if full_path and target.is_relative_to(STATIC_ROOT) and target.is_file():
         return FileResponse(target)
-    return FileResponse(STATIC_ROOT / "index.html")
+    return FileResponse(STATIC_ROOT / "index.html", headers={"Cache-Control": "no-cache"})

@@ -64,6 +64,12 @@ export interface SystemOverview {
   disk_percent: number
 }
 
+export interface MetricPoint {
+  ts: number
+  cpu: number
+  mem: number
+}
+
 export type EventType =
   | 'task_started' | 'task_completed' | 'task_failed' | 'task_cancelled'
   | 'skill_loaded' | 'knowledge_loaded' | 'plan_created' | 'step_started'

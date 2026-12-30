@@ -7,6 +7,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.metrics_history import history as metrics_history
 from app.db.database import get_session
 from app.db.models import ManualChunk
 from app.tools.readonly import get_disk_usage, get_system_metrics
@@ -48,3 +49,9 @@ def get_overview() -> dict:
         "disk_free_gb": disk["free_gb"],
         "disk_percent": disk["percent"],
     }
+
+
+@router.get("/metrics/history")
+def get_metrics_history(minutes: int = 30) -> list[dict]:
+    """最近 minutes 分钟的 CPU/内存采样点（内存缓冲，上限 30 分钟）。"""
+    return metrics_history(max(1, min(minutes, 30)))

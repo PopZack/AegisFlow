@@ -4257,3 +4257,717 @@ redact:     return {k: ("***" if _KEY.match(k.strip()) else …   search 改 mat
 操作: git add -A → commit fdd0fc8「V9 收尾：RAG 评测自带索引、报告追加手册来源行、脱敏规则收紧（精确键名/数字计数保留）、流程日志 7-98～7-100」→ push db47fd9..fdd0fc8 main -> main 成功（本条记录在下次提交入库）；清理 %TEMP% 下三个冒烟脚本
 
 操作: 修正流程日志错位——7-81 块（含其验证行共 14 行）因 7-82 以 7-80 验证行为锚点插入而被挤到文件末尾，现移回 7-80 验证行之后（L4049-L4062），其余各批顺序未变
+操作: 按指示启动后端（约 130 秒就绪，healthz db ok / model ok / index_chunks 8）并打开浏览器 http://127.0.0.1:8000/（前端由 FastAPI 托管 static/ 构建产物）
+操作: 用内置浏览器打开 http://127.0.0.1:8000/ 验证页面——工作台（系统概览/提交表单/最近任务）渲染正常；任务详情 5c3e9f69 页面含「执行时间线/报告/成本」三节，时间线 knowledge_loaded 行显示「手册 docker_issues.md#0」，成本卡显示「检索 8 条 ｜ 命中 …」与「版本 图 v9-2026-12 ｜ 提示词 3867ad90」；首次打开详情页时脚本误把浏览器视图 ID 前缀拼入任务地址导致空页，改用正确 id 后正常
+操作: 用户查看页面后反馈「丑死了，全白啊？你改前端了吗？」——如实答复：前端此前只加了功能区块（引用来源/检索版本行/概览卡），视觉仍是 ⑦ 批 69 行最简样式；提出视觉改版方案并询问配色/报告渲染/范围 → 用户决定：配色「根据 docs 里面的前端设计方案来」、报告「简易 Markdown 渲染」、范围「全量」；设计方案为 docs/AegisFlow_前端设计方案.html（深蓝侧栏 #101d32 + 白色面板 + 蓝色强调 #3268c8，统计卡/表格/状态药丸/事件卡）
+【V9-7-101】前端视觉改版 ①/⑦：按设计方案重写 style.css（132 行，替换原 69 行；用户批准「全量 + 按设计方案」）：
+style: /* 全局样式：按 docs/AegisFlow_前端设计方案.html 落地——深蓝侧栏 + 浅色内容区 + 蓝色强调。 */   文件头注释，说明设计来源
+style: :root {   设计令牌开始
+style:   --bg: #f3f6fb; --surface: #fff; --ink: #172235; --muted: #718096; --line: #e4eaf2; --nav: #101d32;   背景/面板/正文/次要文字/边线/侧栏色，与设计方案 :root 完全一致
+style:   --blue: #3268c8; --blue2: #eaf1ff; --green: #16856d; --green2: #e8f7f2; --amber: #b7791f; --amber2: #fff6e5; --red: #c34d55; --red2: #fff0f0;   四组强调色（实色 + 浅底），用于按钮/药丸/进度条
+style:   --shadow: 0 10px 30px rgba(22, 42, 75, .07); --radius: 13px;   面板阴影与圆角
+style:   --font: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;   字体栈（设计方案同款）
+style:   --mono: "Cascadia Code", Consolas, "JetBrains Mono", monospace;   等宽字体栈，用于工具名/参数/代码块
+style: }   令牌结束
+style: * { box-sizing: border-box; }   全局盒模型
+style: body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.6 var(--font); }   页面底色/文字色/字号行高
+style: a { color: inherit; text-decoration: none; }   链接去下划线继承颜色（侧栏导航用）
+style: h1, h2, h3, p { margin: 0; }   清除默认外边距，统一由容器控制间距
+style: /* 外壳：左侧导航 + 右侧主区 */   分节注释
+style: .app { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }   两栏网格：248px 侧栏 + 自适应主区
+style: .sidebar { background: var(--nav); color: #dbe5f3; padding: 22px 15px; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }   深蓝侧栏，纵向弹性布局，粘性定位满高
+style: .brand { display: flex; align-items: center; gap: 11px; padding: 4px 10px 25px; }   品牌区：Logo 与名称横排
+style: .logo { width: 35px; height: 35px; border-radius: 11px; background: linear-gradient(135deg, #6ea2ff, #39b6a0); display: grid; place-items: center; color: #10213c; font-weight: 900; font-size: 17px; }   渐变圆角方块 Logo「A」
+style: .brand strong { font-size: 16px; letter-spacing: .02em; }   品牌名
+style: .brand small { display: block; color: #8fa2bc; font-size: 10px; letter-spacing: .12em; }   副标题 PERSONAL AI ADMIN
+style: .nav-label { font-size: 10px; color: #7488a4; letter-spacing: .12em; padding: 17px 12px 7px; }   导航分组小标题
+style: .nav-link { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 9px; color: #aebdd1; margin: 2px 0; font-size: 13px; }   导航项默认态（灰蓝字）
+style: .nav-link:hover, .nav-link.active { background: #203653; color: #fff; }   悬停与当前页高亮
+style: .nav-link .ico { width: 18px; text-align: center; font-size: 15px; }   导航图标占位
+style: .badge { margin-left: auto; background: #a66b13; color: #fff; border-radius: 20px; padding: 0 7px; font-size: 10px; line-height: 16px; }   待审批数角标（右侧对齐）
+style: .side-bottom { margin-top: auto; border-top: 1px solid #293b54; padding: 15px 10px 0; color: #93a5bc; font-size: 11px; }   侧栏底部「本机 Agent 在线」区
+style: .online { display: inline-block; width: 7px; height: 7px; background: #42c59c; border-radius: 50%; margin-right: 6px; }   在线绿点
+style: /* 顶栏与内容区 */   分节注释
+style: .main { min-width: 0; }   主区允许收缩（防表格撑破网格）
+style: .topbar { height: 66px; background: #fff; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; padding: 0 30px; position: sticky; top: 0; z-index: 3; }   吸顶白色顶栏
+style: .crumb { color: var(--muted); font-size: 12px; }   面包屑
+style: .crumb b { color: var(--ink); }   面包屑当前页加粗深色
+style: .top-actions { display: flex; align-items: center; gap: 18px; color: #66758b; font-size: 12px; }   顶栏右侧操作区
+style: .avatar { width: 30px; height: 30px; border-radius: 50%; background: #e7eefb; color: #315da4; display: grid; place-items: center; font-weight: 700; }   圆形头像「U」
+style: .content { max-width: 1440px; margin: auto; padding: 28px 30px 55px; }   内容区最大宽度与内边距
+style: .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 18px; margin-bottom: 23px; }   页头：左标题右按钮
+style: .eyebrow { color: var(--blue); font-size: 10px; font-weight: 800; letter-spacing: .13em; }   页头上的蓝色小标（英文大写）
+style: .page-head h1 { font-size: 26px; margin: 5px 0 3px; letter-spacing: -.03em; }   页面大标题
+style: .sub { color: var(--muted); font-size: 13px; }   次要说明文字
+style: .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }   按钮组容器，可换行
+style: /* 按钮 */   分节注释
+style: .btn { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 9px 13px; font-size: 12px; font-weight: 650; color: #40516a; display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-family: inherit; }   默认白底描边按钮
+style: .btn:hover { border-color: #c9d6e8; }   悬停加深边线
+style: .btn.primary { background: var(--blue); color: #fff; border-color: var(--blue); }   主按钮（蓝）
+style: .btn.warn { background: var(--amber2); border-color: #f0d7a7; color: #916017; }   警示按钮（琥珀，用于停止任务）
+style: .btn.danger { background: var(--red2); border-color: #f1c4c7; color: var(--red); }   危险按钮（红，用于拒绝）
+style: .btn:disabled { opacity: .5; cursor: not-allowed; }   禁用态
+style: /* 统计卡与面板 */   分节注释
+style: .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }   四列统计卡
+style: .panel, .stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }   面板与统计卡共用白底圆角阴影
+style: .stat { padding: 17px 18px; }   统计卡内边距
+style: .stat-top { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }   卡顶：指标名 + 图标
+style: .stat strong { display: block; font-size: 26px; margin: 8px 0 1px; letter-spacing: -.04em; }   指标大数字
+style: .stat strong small { font-size: 14px; margin-left: 2px; color: var(--muted); }   数字后的单位「%」
+style: .stat .sub { font-size: 11px; margin-bottom: 8px; }   卡内说明行
+style: .stat-icon { width: 30px; height: 30px; border-radius: 9px; background: var(--blue2); color: var(--blue); display: grid; place-items: center; }   浅蓝图标块
+style: .bar { height: 6px; background: #edf1f6; border-radius: 4px; overflow: hidden; }   进度条轨道
+style: .bar i { display: block; height: 100%; background: var(--blue); border-radius: 4px; transition: width .4s; }   进度条填充（蓝，宽度过渡动画）
+style: .bar.green i { background: #27a889; }   内存用绿色
+style: .bar.amber i { background: #d9a23c; }   磁盘用琥珀色
+style: .panel { padding: 18px; margin-bottom: 18px; }   面板内边距与下间距
+style: .section-title { display: flex; justify-content: space-between; align-items: center; margin: 0 0 12px; }   面板标题行
+style: .section-title h2 { font-size: 15px; }   面板标题
+style: .section-title span { font-size: 11px; color: var(--muted); }   标题右侧补充说明
+style: .meta, .muted { color: var(--muted); font-size: 11px; }   次要文字通用类
+style: .meta { margin: -8px 0 14px; text-align: right; }   采集时间行（右对齐）
+style: .empty { color: var(--muted); font-size: 13px; padding: 14px 0; text-align: center; }   空状态提示
+style: .error { background: var(--red2); color: var(--red); border: 1px solid #f1c4c7; border-radius: 9px; padding: 10px 14px; margin-bottom: 16px; font-size: 13px; }   错误提示条
+style: /* 表单 */   分节注释
+style: textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--line); border-radius: 9px; font: inherit; color: var(--ink); resize: vertical; background: #fbfcfe; }   任务输入框
+style: textarea:focus { outline: 2px solid var(--blue2); border-color: var(--blue); }   聚焦态蓝色边线
+style: .form-foot { display: flex; justify-content: flex-end; margin-top: 12px; }   表单底部按钮右对齐
+style: /* 表格与状态药丸 */   分节注释
+style: .table { width: 100%; border-collapse: collapse; }   任务表格满宽
+style: .table th { text-align: left; font-size: 11px; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); }   表头
+style: .table td { padding: 12px 10px; border-bottom: 1px solid var(--line); font-size: 13px; vertical-align: top; }   单元格
+style: .table tr:last-child td { border-bottom: none; }   末行去底线
+style: .table tbody tr { cursor: pointer; transition: background .15s; }   行可点击
+style: .table tbody tr:hover { background: #f7f9fd; }   行悬停底色
+style: .table .req { font-weight: 600; }   任务描述列加粗
+style: .status { display: inline-block; padding: 2px 9px; border-radius: 20px; font-size: 11px; font-weight: 600; background: #eef1f5; color: var(--muted); white-space: nowrap; }   状态药丸默认（灰）
+style: .status.run { background: var(--blue2); color: var(--blue); }   运行中（蓝）
+style: .status.ok { background: var(--green2); color: var(--green); }   已完成（绿）
+style: .status.warn { background: var(--amber2); color: var(--amber); }   待审批（琥珀）
+style: .status.fail { background: var(--red2); color: var(--red); }   失败（红）
+style: .status.idle { background: #eef1f5; color: var(--muted); }   排队/取消（灰）
+style: /* 详情页：时间线 + 侧栏 */   分节注释
+style: .grid-detail { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, .85fr); gap: 16px; align-items: start; }   详情页两栏：时间线 1.55 份 + 侧栏 0.85 份
+style: .tl { list-style: none; margin: 0; padding: 0; }   时间线列表去默认样式
+style: .tl-item { position: relative; padding: 0 0 18px 26px; }   时间线条目，左侧留出圆点位
+style: .tl-item::before { content: ""; position: absolute; left: 6px; top: 16px; bottom: -4px; width: 2px; background: var(--line); }   条目之间的竖向连线
+style: .tl-item:last-child { padding-bottom: 0; }   末条去底部间距
+style: .tl-item:last-child::before { display: none; }   末条不画连线
+style: .tl-dot { position: absolute; left: 0; top: 6px; width: 14px; height: 14px; border-radius: 50%; background: #c5cfdd; border: 3px solid #fff; box-shadow: 0 0 0 1px var(--line); }   时间线圆点（白描边）
+style: .tl-item.run .tl-dot { background: var(--blue); }   进行中事件圆点蓝色
+style: .tl-item.ok .tl-dot { background: var(--green); }   完成事件圆点绿色
+style: .tl-item.warn .tl-dot { background: #d9a23c; }   审批事件圆点琥珀色
+style: .tl-item.fail .tl-dot { background: var(--red); }   失败事件圆点红色
+style: .tl-head { display: flex; align-items: center; gap: 10px; font-size: 13px; flex-wrap: wrap; }   事件标题行
+style: .tl-head time { color: var(--muted); font-size: 11px; }   事件序号/时间（次要色）
+style: .tl-tool { font-family: var(--mono); font-size: 11px; background: #f1f4f9; border-radius: 5px; padding: 1px 6px; color: #40516a; }   工具名小标签（等宽）
+style: .tl-refs { font-size: 11px; color: var(--green); margin-top: 2px; }   手册引用行（绿色）
+style: details { margin-top: 6px; font-size: 12px; }   结果折叠块
+style: summary { cursor: pointer; color: var(--blue); font-size: 11px; }   「查看结果」链接样式
+style: details pre { margin-top: 6px; background: #0f1a2b; color: #d7e2f3; padding: 10px 12px; border-radius: 8px; font: 11px/1.5 var(--mono); }   结果深色代码块
+style: .kv { display: grid; grid-template-columns: 72px 1fr; gap: 8px 12px; margin: 0; font-size: 12px; }   键值列表（任务信息/成本）
+style: .kv dt { color: var(--muted); }   键名次要色
+style: .kv dd { margin: 0; }   值去默认缩进
+style: .mono { font-family: var(--mono); font-size: 11px; word-break: break-all; }   等宽长串（Run ID/版本）自动换行
+style: /* 报告（简易 Markdown 渲染结果） */   分节注释
+style: .markdown h1, .markdown h2, .markdown h3 { margin: 16px 0 8px; font-size: 16px; }   报告内标题
+style: .markdown h1 { font-size: 18px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }   一级标题带底线
+style: .markdown p { margin: 6px 0; }   段落间距
+style: .markdown ul, .markdown ol { margin: 6px 0; padding-left: 22px; }   列表缩进
+style: .markdown li { margin: 3px 0; }   列表项间距
+style: .markdown code { font-family: var(--mono); font-size: 12px; background: #f1f4f9; padding: 1px 5px; border-radius: 4px; }   行内代码浅底
+style: .markdown pre { background: #0f1a2b; color: #d7e2f3; padding: 12px 14px; border-radius: 8px; overflow: auto; }   代码块深底
+style: .markdown pre code { background: none; padding: 0; color: inherit; }   代码块内不再套行内样式
+style: .markdown hr { border: none; border-top: 1px solid var(--line); margin: 14px 0; }   分隔线（报告「---」）
+style: .markdown strong { color: var(--ink); }   加粗
+style: /* 审批中心 */   分节注释
+style: .approval-card .event { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 12px; }   审批卡头部：图标 + 文字
+style: .event-icon { flex: none; width: 34px; height: 34px; border-radius: 10px; background: var(--amber2); color: var(--amber); display: grid; place-items: center; font-weight: 800; }   警示图标块
+style: .event-icon.danger { background: var(--red2); color: var(--red); }   高风险改红色
+style: .approval-card h2 { font-size: 15px; }   工具名标题
+style: .approval-card time { color: var(--muted); font-size: 11px; }   Run/时间次要文字
+style: .approval-card .args { margin: 4px 0 0; background: #f7f9fd; border: 1px solid var(--line); padding: 10px 12px; border-radius: 8px; font: 12px/1.5 var(--mono); white-space: pre-wrap; word-break: break-all; }   参数等宽块
+style: .approval-card .actions { margin-top: 14px; justify-content: flex-end; }   批准/拒绝按钮右对齐
+style: /* 响应式 */   分节注释
+style: @media (max-width: 1050px) { .app { grid-template-columns: 205px 1fr; } .cards { grid-template-columns: repeat(2, 1fr); } .grid-detail { grid-template-columns: 1fr; } }   中屏：侧栏收窄、统计卡两列、详情单栏
+style: @media (max-width: 700px) { .app { grid-template-columns: 1fr; } .sidebar { display: none; } .topbar { padding: 0 16px; } .content { padding: 20px 15px; } .page-head { flex-direction: column; } .cards { grid-template-columns: repeat(2, 1fr); } .hide-mobile { display: none; } }   窄屏：隐藏侧栏、页头纵排、统计卡两列
+【V9-7-102】前端视觉改版 ②/⑦：新建 ui.ts（31 行，界面辅助函数；工作台与任务详情共用，避免两处重复映射）：
+ui: /** 界面辅助：状态/事件中文文案、时间线样式类、时间与耗时格式化（工作台与任务详情共用）。 */   文件头注释
+ui: import type { EventType, TaskStatus } from './types'   引入状态与事件类型
+ui: const STATUS: Record<TaskStatus, [string, string]> = {   状态 → [中文文案, 药丸样式类] 映射表
+ui:   pending: ['排队中', 'idle'], running: ['调查中', 'run'], awaiting_approval: ['待审批', 'warn'],   三种进行中状态
+ui:   completed: ['已完成', 'ok'], failed: ['失败', 'fail'], cancelled: ['已取消', 'idle'],   三种终态
+ui: }   映射表结束
+ui: export function statusText(s: TaskStatus): string { return STATUS[s][0] }   取状态中文文案
+ui: export function statusClass(s: TaskStatus): string { return STATUS[s][1] }   取状态样式类
+ui: const EVENT: Record<EventType, string> = {   事件类型 → 中文文案映射表
+ui:   task_started: '任务开始', task_completed: '任务完成', task_failed: '任务失败', task_cancelled: '任务取消',   任务生命周期四事件
+ui:   skill_loaded: '加载场景技能', knowledge_loaded: '检索手册', plan_created: '生成调查计划', step_started: '开始执行步骤',   规划阶段事件
+ui:   tool_called: '调用工具', approval_required: '等待人工审批', state_changed: '状态变更', budget_exhausted: 'Token 预算耗尽',   执行与安全事件
+ui:   cancel_requested: '请求取消', manual_missed: '手册未命中',   其余两事件
+ui: }   映射表结束
+ui: export function eventText(t: EventType): string { return EVENT[t] ?? t }   取事件中文文案，未知类型回退原值
+ui: export function eventClass(t: EventType): string {   事件类型 → 时间线圆点颜色类
+ui:   if (t === 'task_completed') return 'ok'   完成绿色
+ui:   if (t === 'task_failed' || t === 'budget_exhausted') return 'fail'   失败/预算耗尽红色
+ui:   if (t === 'approval_required') return 'warn'   待审批琥珀色
+ui:   if (['task_started', 'plan_created', 'step_started', 'tool_called', 'skill_loaded', 'knowledge_loaded'].includes(t)) return 'run'   进行中事件蓝色
+ui:   return 'idle'   其余灰色
+ui: }   函数结束
+ui: export function fmtTime(iso: string | null | undefined): string {   ISO 时间 → 本地「月/日 时:分:秒」
+ui:   if (!iso) return '—'   空值显示破折号
+ui:   const d = new Date(iso)   解析时间
+ui:   return isNaN(d.getTime()) ? iso : d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' })   解析失败回退原文
+ui: }   函数结束
+ui: /** 两个时间点之间的耗时，格式 mm:ss；缺任一端或无法解析时显示「—」。 */   docstring
+ui: export function duration(startIso: string | null | undefined, endIso: string | null | undefined): string {   耗时计算函数
+ui:   const a = startIso ? new Date(startIso).getTime() : NaN   起点毫秒数
+ui:   const b = endIso ? new Date(endIso).getTime() : NaN   终点毫秒数
+ui:   if (isNaN(a) || isNaN(b)) return '—'   任一端缺失显示破折号
+ui:   const s = Math.max(0, Math.round((b - a) / 1000))   差值取整秒，防负数
+ui:   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`   格式化为 mm:ss
+ui: }   函数结束
+ui: export function pct(v: number): string { return `${Math.min(100, Math.max(0, v))}%` }   百分比夹在 0–100 并带 %
+【V9-7-103】前端视觉改版 ③/⑦：新建 markdown.ts（37 行，报告正文的简易 Markdown 渲染器；用户选定「简易 Markdown 渲染」，不引依赖）：
+md: /** 简易 Markdown 渲染：标题 / 有序无序列表 / 围栏代码块 / 加粗 / 行内代码 / 分隔线；先转义 HTML 再逐行组装，不引第三方库。 */   文件头注释
+md: const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }   HTML 特殊字符转义表
+md: function esc(s: string): string { return s.replace(/[&<>"]/g, c => ESC[c] ?? c) }   转义函数（报告来自模型输出，必须先转义防注入）
+md: /** 行内语法：先转义，再识别 `code` 与 **加粗**。 */   docstring
+md: function inline(s: string): string {   行内渲染函数
+md:   return esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')   反引号→<code>，双星号→<strong>
+md: }   函数结束
+md: export function renderMarkdown(src: string): string {   对外渲染入口
+md:   const out: string[] = []   输出行缓冲
+md:   let list: 'ul' | 'ol' | null = null   当前打开的列表类型（用于连续行合并）
+md:   let code = false   是否处于 ``` 围栏代码块内
+md:   const closeList = () => { if (list) { out.push(`</${list}>`); list = null } }   关闭已打开的列表
+md:   for (const raw of src.split('\n')) {   逐行处理
+md:     const line = raw.replace(/\s+$/, '')   去掉行尾空白
+md:     if (line.startsWith('```')) { out.push(code ? '</code></pre>' : '<pre><code>'); code = !code; continue }   围栏切换代码块开/闭
+md:     if (code) { out.push(esc(line)); continue }   代码块内原样转义输出，不解析语法
+md:     const h = /^(#{1,6})\s+(.*)$/.exec(line)   识别 1–6 级标题
+md:     if (h) { closeList(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); continue }   输出对应级数的 <hN>
+md:     if (/^\s*[-*]\s+/.test(line)) {   识别无序列表项「- 」或「* 」
+md:       if (list !== 'ul') { closeList(); out.push('<ul>'); list = 'ul' }   未打开 ul 则先打开
+md:       out.push(`<li>${inline(line.replace(/^\s*[-*]\s+/, ''))}</li>`); continue }   去掉前缀后输出 <li>
+md:     if (/^\s*\d+[.)]\s+/.test(line)) {   识别有序列表项「1. 」或「1) 」
+md:       if (list !== 'ol') { closeList(); out.push('<ol>'); list = 'ol' }   未打开 ol 则先打开
+md:       out.push(`<li>${inline(line.replace(/^\s*\d+[.)]\s+/, ''))}</li>`); continue }   去掉序号后输出 <li>
+md:     if (/^\s*(---+|\*\*\*+)\s*$/.test(line)) { closeList(); out.push('<hr>'); continue }   单独一行 --- 或 *** 输出分隔线
+md:     if (!line.trim()) { closeList(); continue }   空行只负责断开列表，不输出
+md:     closeList(); out.push(`<p>${inline(line)}</p>`)   其余行作为段落
+md:   }   循环结束
+md:   if (code) out.push('</code></pre>')   文档结束时代码块未闭合则补齐
+md:   closeList()   文档结束时关闭残留列表
+md:   return out.join('\n')   拼接为 HTML 字符串
+操作: 写入 App.vue 时误把路径写成 frontend/src/ui.ts.tmp（内容相同），已删除该临时文件并重新写入正确路径 frontend/src/App.vue
+【V9-7-104】前端视觉改版 ④/⑦：重写 App.vue（39 行，替换原 7 行纯 router-view；新增设计方案中的深蓝侧栏外壳、吸顶栏与审批角标；导航只放真实存在的工作台/审批中心两项，不放假占位链接）：
+App: <script setup lang="ts">   脚本块开始
+App: // 应用外壳：左侧导航 + 吸顶栏 + 路由视图；审批角标每 5 秒轮询待办数   头注释说明职责
+App: import { computed, onMounted, onUnmounted, ref } from 'vue'   引入响应式与生命周期
+App: import { useRoute } from 'vue-router'   引入当前路由
+App: import { listApprovals } from './api'   引入审批列表接口（角标用）
+App: const route = useRoute()   当前路由对象
+App: const pending = ref(0)   待审批数量
+App: let timer: number | undefined   轮询定时器句柄
+App: const onTask = computed(() => route.path.startsWith('/tasks/'))   是否在任务详情页
+App: const title = computed(() => (route.path === '/approvals' ? '审批中心' : onTask.value ? '任务详情' : '工作台'))   顶栏标题按路由切换
+App: async function refreshBadge() {   刷新角标
+App:   try { pending.value = (await listApprovals('pending')).length } catch { pending.value = 0 }   取待办数；后端未就绪/接口失败时归零不报错
+App: }   函数结束
+App: onMounted(() => {   挂载时
+App:   refreshBadge()   立即刷新一次
+App:   timer = window.setInterval(refreshBadge, 5000)   每 5 秒轮询
+App: })   结束
+App: onUnmounted(() => window.clearInterval(timer))   卸载时清理定时器
+App: </script>   脚本块结束
+App: <template>   模板开始
+App:   <div class="app">   外壳两栏网格
+App:     <aside class="sidebar">   左侧深蓝侧栏
+App:       <div class="brand"><div class="logo">A</div><div><strong>AegisFlow</strong><small>PERSONAL AI ADMIN</small></div></div>   品牌区（Logo + 名称 + 副标题，与设计方案一致）
+App:       <nav class="nav">   导航区
+App:         <div class="nav-label">WORKSPACE</div>   分组标题
+App:         <router-link to="/" class="nav-link" :class="{ active: route.path === '/' || onTask }"><span class="ico">▦</span>工作台</router-link>   工作台入口（任务详情页时保持高亮）
+App:         <router-link to="/approvals" class="nav-link" :class="{ active: route.path === '/approvals' }"><span class="ico">✓</span>审批中心<span v-if="pending" class="badge">{{ pending }}</span></router-link>   审批中心入口，有待办时显示数字角标
+App:       </nav>   导航结束
+App:       <div class="side-bottom"><span class="online"></span>本机 Agent 在线<br><span style="padding-left:13px">Local Runtime · v0.1.0</span></div>   侧栏底部在线状态（与设计方案一致）
+App:     </aside>   侧栏结束
+App:     <div class="main">   右侧主区
+App:       <header class="topbar">   吸顶栏
+App:         <div class="crumb">Workspace / <b>{{ title }}</b></div>   面包屑 + 当前页名
+App:         <div class="top-actions"><span class="hide-mobile">本机模式 · Windows</span><span>◉ 通知</span><div class="avatar">U</div></div>   右侧模式说明、通知与头像（窄屏隐藏模式文字）
+App:       </header>   顶栏结束
+App:       <router-view />   页面视图挂载点
+App:     </div>   主区结束
+App:   </div>   外壳结束
+App: </template>   模板结束
+【V9-7-105】前端视觉改版 ⑤/⑦：重写 Workbench.vue 模板并补充 3 行脚本（78 行，替换原 69 行；脚本逻辑 refresh/submit 不变，模板按设计方案改为页头 + 四张统计卡 + 输入卡片 + 任务表格）：
+WB: <script setup lang="ts">   脚本块开始
+WB: import { computed, onMounted, onUnmounted, ref } from 'vue'   新增 computed（统计进行中任务数）
+WB: import { useRouter } from 'vue-router'   路由跳转
+WB: import { createTask, getSystemOverview, listTasks } from '../api'   三个接口函数（不变）
+WB: import { duration, fmtTime, pct, statusClass, statusText } from '../ui'   新增：引入界面辅助函数
+WB: import type { SystemOverview, TaskListItem } from '../types'   类型（不变）
+WB: const router = useRouter()   路由实例
+WB: const text = ref('')   输入框内容
+WB: const overview = ref<SystemOverview | null>(null)   系统概览数据
+WB: const tasks = ref<TaskListItem[]>([])   任务列表
+WB: const submitting = ref(false)   提交中标志
+WB: const fetchedAt = ref<Date | null>(null)   采集时间
+WB: const error = ref('')   错误信息
+WB: let timer: number | undefined   轮询句柄
+WB: const running = computed(() => tasks.value.filter(t => ['pending', 'running', 'awaiting_approval'].includes(t.status)).length)   新增：统计进行中（排队/运行/待审批）任务数
+WB: async function refresh() {   刷新函数（不变）
+WB:   try {   开始
+WB:     tasks.value = (await listTasks()).items   拉任务列表
+WB:     overview.value = await getSystemOverview()   拉系统概览
+WB:     fetchedAt.value = new Date()   记录采集时间
+WB:     error.value = ''   清错误
+WB:   } catch (e) {   捕获
+WB:     error.value = `接口请求失败：${e}`   显示错误
+WB:   }   结束
+WB: }   函数结束
+WB: async function submit() {   提交函数（不变）
+WB:   if (!text.value.trim() || submitting.value) return   空文本或提交中则忽略
+WB:   submitting.value = true   置提交中
+WB:   try {   开始
+WB:     const task = await createTask(text.value.trim())   创建任务
+WB:     text.value = ''   清空输入
+WB:     router.push(`/tasks/${task.id}`)   跳转详情
+WB:   } finally {   结束
+WB:     submitting.value = false   复位
+WB:   }   结束
+WB: }   函数结束
+WB: onMounted(() => {   挂载（不变）
+WB:   refresh()   首次刷新
+WB:   timer = window.setInterval(refresh, 5000)   5 秒轮询
+WB: })   结束
+WB: onUnmounted(() => window.clearInterval(timer))   卸载清理
+WB: </script>   脚本结束
+WB: <template>   模板开始
+WB:   <main class="content workbench">   内容区容器（改用设计方案的 .content）
+WB:     <div class="page-head">   页头
+WB:       <div><div class="eyebrow">PERSONAL COMPUTER INTELLIGENCE</div><h1>电脑运行总览</h1><div class="sub">你好，今天需要我帮你检查什么？这里是电脑当前状态和 Agent 工作情况。</div></div>   蓝色小标 + 大标题 + 说明（与设计方案一致）
+WB:       <div class="actions"><button class="btn" @click="refresh">↻ 刷新状态</button></div>   右侧刷新按钮
+WB:     </div>   页头结束
+WB:     <p v-if="error" class="error">{{ error }}</p>   错误提示条
+WB:     <div class="cards" v-if="overview">   四张统计卡
+WB:       <div class="stat"><div class="stat-top"><span>CPU 使用率</span><span class="stat-icon">▥</span></div><strong>{{ overview.cpu_percent }}<small>%</small></strong><div class="bar"><i :style="{ width: pct(overview.cpu_percent) }"></i></div></div>   CPU 卡：大数字 + 蓝色进度条
+WB:       <div class="stat"><div class="stat-top"><span>内存使用</span><span class="stat-icon">▤</span></div><strong>{{ overview.memory_percent }}<small>%</small></strong><div class="sub">{{ overview.memory_used_gb }} / {{ overview.memory_total_gb }} GB</div><div class="bar green"><i :style="{ width: pct(overview.memory_percent) }"></i></div></div>   内存卡：数字 + 已用/总量 + 绿色进度条
+WB:       <div class="stat"><div class="stat-top"><span>系统盘 C:</span><span class="stat-icon">▱</span></div><strong>{{ overview.disk_percent }}<small>%</small></strong><div class="sub">剩余 {{ overview.disk_free_gb }} GB / 共 {{ overview.disk_total_gb }} GB</div><div class="bar amber"><i :style="{ width: pct(overview.disk_percent) }"></i></div></div>   磁盘卡：数字 + 剩余/总量 + 琥珀进度条
+WB:       <div class="stat"><div class="stat-top"><span>进行中任务</span><span class="stat-icon">✧</span></div><strong>{{ running }}</strong><div class="sub">{{ running ? '● Agent 正在调查' : '● Agent 空闲' }}</div></div>   任务卡：进行中数量 + Agent 状态
+WB:     </div>   统计卡结束
+WB:     <p v-if="fetchedAt && !error" class="meta">系统指标采集于 {{ fetchedAt.toLocaleTimeString() }}</p>   采集时间说明
+WB:     <section class="panel submit">   新建任务卡片
+WB:       <div class="section-title"><h2>新建调查任务</h2><span>Ctrl + Enter 快速提交</span></div>   标题 + 快捷键提示
+WB:       <textarea v-model="text" rows="3" placeholder="描述要调查的问题，例如：电脑最近很卡，帮我排查一下原因" @keydown.ctrl.enter="submit" @keydown.meta.enter="submit" />   输入框，Ctrl/Cmd+Enter 提交
+WB:       <div class="form-foot"><button class="btn primary" :disabled="submitting || !text.trim()" @click="submit">{{ submitting ? '提交中…' : '✧ 开始调查' }}</button></div>   右对齐主按钮，空文本禁用
+WB:     </section>   新建任务结束
+WB:     <section class="panel tasks">   最近任务面板
+WB:       <div class="section-title"><h2>最近调查任务</h2><span>{{ tasks.length }} 条 · 每 5 秒自动刷新</span></div>   标题 + 条数说明
+WB:       <p v-if="tasks.length === 0 && !error" class="empty">暂无任务，在上方输入问题开始第一次调查</p>   空状态
+WB:       <table v-else class="table">   任务表格
+WB:         <thead><tr><th>任务</th><th>状态</th><th>创建时间</th><th>执行耗时</th></tr></thead>   表头四列（与设计方案一致）
+WB:         <tbody>   表体
+WB:           <tr v-for="t in tasks" :key="t.id" @click="router.push(`/tasks/${t.id}`)">   行可点击进入详情
+WB:             <td class="req">{{ t.request }}</td>   任务描述
+WB:             <td><span class="status" :class="statusClass(t.status)">{{ statusText(t.status) }}</span></td>   彩色状态药丸（中文）
+WB:             <td class="muted">{{ fmtTime(t.created_at) }}</td>   创建时间
+WB:             <td class="muted">{{ duration(t.created_at, t.finished_at) }}</td>   执行耗时 mm:ss
+WB:           </tr>   行结束
+WB:         </tbody>   表体结束
+WB:       </table>   表格结束
+WB:     </section>   最近任务结束
+WB:   </main>   内容区结束
+WB: </template>   模板结束
+【V9-7-106】前端视觉改版 ⑥/⑦：重写 TaskDetail.vue（103 行，替换原 74 行；脚本新增 8 行（Markdown 渲染/手册来源汇总/报告提示），loadTask/onEvent/cancel 不变；模板改为页头状态药丸 + 两栏（时间线 / 任务信息·成本）+ Markdown 报告）：
+TD: <script setup lang="ts">   脚本块开始
+TD: import { computed, onMounted, onUnmounted, ref } from 'vue'   新增 computed
+TD: import { useRoute } from 'vue-router'   当前路由
+TD: import { cancelTask, getRunReport, getTask } from '../api'   三个接口（不变）
+TD: import { subscribeTask } from '../sse'   SSE 订阅（不变）
+TD: import { renderMarkdown } from '../markdown'   新增：报告渲染器
+TD: import { duration, eventClass, eventText, fmtTime, statusClass, statusText } from '../ui'   新增：界面辅助函数
+TD: import type { RunEvent, RunReport, TaskResponse } from '../types'   类型（不变）
+TD: const route = useRoute()   路由对象
+TD: const taskId = String(route.params.id)   路径参数中的任务 id
+TD: const task = ref<TaskResponse | null>(null)   任务数据
+TD: const report = ref<RunReport | null>(null)   成本报告
+TD: const events = ref<RunEvent[]>([])   事件列表
+TD: const reportHtml = computed(() => (task.value?.result ? renderMarkdown(task.value.result) : ''))   新增：报告正文 → HTML（无结果为空串）
+TD: const ragSources = computed(() => {   新增：手册命中来源汇总文案
+TD:   const by = report.value?.by_rag?.by_source   取来源计数表
+TD:   return by ? Object.entries(by).map(([s, n]) => `${s}×${n}`).join('、') || '无' : ''   拼成「文件×次数」，无则「无」
+TD: })   结束
+TD: const reportHint = computed(() => (task.value?.status === 'failed' ? '任务失败，未生成报告' : 'Agent 正在调查，报告完成后在此显示…'))   新增：无报告时的占位提示
+TD: function manualRefs(e: RunEvent): string {   手册引用格式化（不变）
+TD:   const refs = e.refs as { source: string; chunk_index: number }[] | undefined   取 refs
+TD:   return refs ? refs.map(r => `${r.source}#${r.chunk_index}`).join('、') : ''   拼成「文件#序号」
+TD: }   函数结束
+TD: let unsubscribe: (() => void) | undefined   SSE 退订函数
+TD: async function loadTask() {   加载任务（不变）
+TD:   task.value = await getTask(taskId)   取任务
+TD:   if (task.value.run_id && !report.value) {   有 run 且未取过报告
+TD:     report.value = await getRunReport(task.value.run_id)   取成本报告
+TD:   }   结束
+TD: }   函数结束
+TD: function onEvent(event: RunEvent) {   事件回调（不变）
+TD:   events.value.push(event)   追加到时间线
+TD:   if (['task_completed', 'task_failed', 'task_cancelled', 'state_changed'].includes(event.type)) {   终态/状态变更
+TD:     loadTask()   重新加载任务
+TD:   }   结束
+TD: }   函数结束
+TD: onMounted(() => {   挂载（不变）
+TD:   loadTask()   首次加载
+TD:   unsubscribe = subscribeTask(taskId, onEvent)   订阅事件流
+TD: })   结束
+TD: onUnmounted(() => unsubscribe?.())   卸载退订
+TD: async function cancel() {   取消任务（不变）
+TD:   await cancelTask(taskId)   调接口
+TD:   loadTask()   刷新
+TD: }   函数结束
+TD: </script>   脚本结束
+TD: <template>   模板开始
+TD:   <main class="content task-detail">   内容区容器
+TD:     <div class="page-head">   页头
+TD:       <div><div class="eyebrow">INVESTIGATION</div><h1>任务详情</h1><div class="sub">{{ task?.request ?? '加载中…' }}</div></div>   小标 + 标题 + 任务原话
+TD:       <div class="actions">   右侧操作区
+TD:         <span v-if="task" class="status" :class="statusClass(task.status)">{{ statusText(task.status) }}</span>   状态药丸
+TD:         <button v-if="task && (task.status === 'running' || task.status === 'awaiting_approval')" class="btn warn" @click="cancel">■ 停止任务</button>   运行中/待审批时显示停止按钮
+TD:         <router-link class="btn" to="/">← 返回工作台</router-link>   返回链接（按钮样式）
+TD:       </div>   操作区结束
+TD:     </div>   页头结束
+TD:     <div class="grid-detail">   两栏布局
+TD:       <section class="panel timeline">   左：执行时间线面板
+TD:         <div class="section-title"><h2>执行时间线</h2><span>{{ events.length }} 个事件 · 实时推送</span></div>   标题 + 事件数
+TD:         <p v-if="events.length === 0" class="empty">等待事件…</p>   空状态
+TD:         <ul v-else class="tl">   时间线列表
+TD:           <li v-for="(e, i) in events" :key="i" class="tl-item" :class="eventClass(e.type)">   条目，圆点颜色按事件类型
+TD:             <span class="tl-dot"></span>   圆点
+TD:             <div>   条目正文容器
+TD:               <div class="tl-head"><b>{{ eventText(e.type) }}</b><span v-if="e.tool" class="tl-tool">{{ e.tool }}</span><time>#{{ i + 1 }}</time></div>   中文事件名 + 工具标签 + 序号（事件载荷无时间戳，故用序号）
+TD:               <div v-if="e.refs" class="tl-refs">手册 {{ manualRefs(e) }}</div>   手册引用行
+TD:               <details v-if="e.result"><summary>查看结果</summary><pre>{{ e.result }}</pre></details>   结果折叠
+TD:             </div>   正文结束
+TD:           </li>   条目结束
+TD:         </ul>   列表结束
+TD:       </section>   时间线结束
+TD:       <aside>   右：侧栏
+TD:         <section class="panel" v-if="task">   任务信息卡
+TD:           <div class="section-title"><h2>任务信息</h2></div>   标题
+TD:           <dl class="kv">   键值列表
+TD:             <dt>创建时间</dt><dd>{{ fmtTime(task.created_at) }}</dd>   创建时间
+TD:             <dt>执行耗时</dt><dd>{{ duration(task.created_at, task.finished_at) }}</dd>   耗时
+TD:             <dt>Run ID</dt><dd class="mono">{{ task.run_id ?? '—' }}</dd>   Run ID
+TD:           </dl>   列表结束
+TD:         </section>   任务信息结束
+TD:         <section class="panel" v-if="report">   运行成本卡
+TD:           <div class="section-title"><h2>运行成本</h2><span>{{ report.model }}</span></div>   标题 + 模型名
+TD:           <dl class="kv">   键值列表
+TD:             <dt>LLM 调用</dt><dd>{{ report.llm.calls }} 次</dd>   调用次数
+TD:             <dt>Token</dt><dd>{{ report.llm.tokens }}</dd>   Token 数
+TD:             <dt>费用</dt><dd>¥{{ report.cost_yuan }} <span class="muted">全主模型 ¥{{ report.estimated_cost_if_full }}</span></dd>   费用与全主模型估算
+TD:             <dt>工具调用</dt><dd>{{ report.tools.calls }} 次</dd>   工具调用次数
+TD:             <template v-if="report.by_rag"><dt>手册检索</dt><dd>{{ report.by_rag.retrievals }} 条 · {{ ragSources }}</dd></template>   检索条数与来源分布
+TD:             <template v-if="report.versions"><dt>版本</dt><dd class="mono">图 {{ report.versions.graph }} / 提示词 {{ report.versions.prompt }}</dd></template>   图/提示词版本
+TD:           </dl>   列表结束
+TD:         </section>   成本卡结束
+TD:       </aside>   侧栏结束
+TD:     </div>   两栏结束
+TD:     <section class="panel report" v-if="reportHtml">   报告面板（有结果时）
+TD:       <div class="section-title"><h2>调查报告</h2><span>结论可追溯至证据 [E#] 与手册来源</span></div>   标题说明
+TD:       <div class="markdown" v-html="reportHtml"></div>   Markdown 渲染结果（渲染器内部已转义 HTML）
+TD:     </section>   报告结束
+TD:     <section class="panel report" v-else-if="task">   无结果时的占位面板
+TD:       <div class="section-title"><h2>调查报告</h2></div>   标题
+TD:       <p class="empty">{{ reportHint }}</p>   失败/进行中提示
+TD:     </section>   占位结束
+TD:   </main>   内容区结束
+TD: </template>   模板结束
+【V9-7-107】前端视觉改版 ⑦/⑦：重写 Approvals.vue（49 行，替换原 39 行；脚本新增 5 行（风险文案/参数格式化），refresh/decide 不变；模板改为页头 + 审批卡片列表）：
+AP: <script setup lang="ts">   脚本块开始
+AP: import { onMounted, onUnmounted, ref } from 'vue'   响应式与生命周期
+AP: import { decideApproval, listApprovals } from '../api'   两个接口（不变）
+AP: import { fmtTime } from '../ui'   新增：时间格式化
+AP: import type { Approval } from '../types'   类型（不变）
+AP: const approvals = ref<Approval[]>([])   待审批列表
+AP: let timer: number | undefined   轮询句柄
+AP: const RISK: Record<string, string> = { high: '高风险', medium: '中风险', low: '低风险' }   新增：风险等级中文映射
+AP: async function refresh() {   刷新（不变）
+AP:   approvals.value = await listApprovals('pending')   只取待审批
+AP: }   函数结束
+AP: async function decide(id: number, action: 'approve' | 'reject') {   审批决定（不变）
+AP:   await decideApproval(id, action)   调接口
+AP:   await refresh()   刷新列表
+AP: }   函数结束
+AP: function riskText(r: string): string { return RISK[r] ?? r }   新增：风险文案，未知值回退原文
+AP: function prettyArgs(s: string): string {   新增：参数 JSON 美化
+AP:   try { return JSON.stringify(JSON.parse(s), null, 2) } catch { return s }   能解析则两空格缩进，否则原样
+AP: }   函数结束
+AP: onMounted(() => {   挂载（不变）
+AP:   refresh()   首次刷新
+AP:   timer = window.setInterval(refresh, 5000)   5 秒轮询
+AP: })   结束
+AP: onUnmounted(() => window.clearInterval(timer))   卸载清理
+AP: </script>   脚本结束
+AP: <template>   模板开始
+AP:   <main class="content approvals">   内容区容器
+AP:     <div class="page-head">   页头
+AP:       <div><div class="eyebrow">HUMAN IN THE LOOP</div><h1>审批中心</h1><div class="sub">所有可能改变电脑状态的操作，都需要你明确批准后才会执行。</div></div>   小标 + 标题 + 说明
+AP:       <div class="actions"><button class="btn" @click="refresh">↻ 刷新</button></div>   刷新按钮
+AP:     </div>   页头结束
+AP:     <section v-if="approvals.length === 0" class="panel empty">暂无待审批事项</section>   空状态面板
+AP:     <div v-else class="approval-list">   卡片列表容器（v-if 与 v-for 不放在同一元素上）
+AP:       <section v-for="a in approvals" :key="a.id" class="panel approval-card">   单张审批卡
+AP:         <div class="event">   头部：图标 + 文字
+AP:           <div class="event-icon" :class="{ danger: a.risk === 'high' }">!</div>   警示图标，高风险为红色
+AP:           <div><h2>{{ a.tool_name }}</h2><p class="sub">{{ a.reason }}</p><time>Run {{ a.run_id }} · {{ fmtTime(a.created_at) }}</time></div>   工具名 + 原因 + Run/时间
+AP:         </div>   头部结束
+AP:         <dl class="kv">   键值列表
+AP:           <dt>风险等级</dt><dd><span class="status" :class="a.risk === 'high' ? 'fail' : 'warn'">{{ riskText(a.risk) }}</span></dd>   风险药丸（高→红，其余→琥珀）
+AP:           <dt>执行参数</dt><dd><pre class="args">{{ prettyArgs(a.args_json) }}</pre></dd>   美化后的参数块
+AP:         </dl>   列表结束
+AP:         <div class="actions">   按钮区
+AP:           <button class="btn primary" @click="decide(a.id, 'approve')">✓ 批准执行</button>   批准（蓝）
+AP:           <button class="btn danger" @click="decide(a.id, 'reject')">✕ 拒绝</button>   拒绝（红）
+AP:         </div>   按钮区结束
+AP:       </section>   卡片结束
+AP:     </div>   列表结束
+AP:   </main>   内容区结束
+AP: </template>   模板结束
+【验证】npm run build（vue-tsc -b 类型检查 + vite build）→ 通过，3.31 秒；产物 static/index.html 0.40 kB、assets/index-BCWzDGP7.css 8.85 kB（原 2 kB）、assets/index-xEchCmgr.js 112 kB；后端仍在 :8000 托管新产物，无需重启
+操作: 内置浏览器打开 http://127.0.0.1:8000/?v=2 → 新样式生效（加载 index-BCWzDGP7.css、4 张统计卡、12 行任务、侧栏节点存在）；但内置浏览器面板固定 376 CSS 像素宽（dpr 1.5），缩放快捷键不生效，只能看到 ≤700px 的窄屏布局（侧栏按媒体查询隐藏、统计卡两列）——窄屏渲染正确：蓝色小标/大标题/说明/刷新按钮/统计卡（大数字 + 蓝色/绿色进度条）
+操作: 打开任务详情 5c3e9f69 → 页面仍是旧模板（「状态：completed」、英文事件名）；检查 document.scripts 发现加载的是旧包 index-DdUffsOR.js——浏览器缓存了旧 index.html；改为访问 /tasks/5c3e9f69-…?v=4 绕过缓存后加载新包 index-xEchCmgr.js → 新模板生效：页头状态药丸「已完成」、35 条时间线、报告渲染为 H1/P/HR 结构（标题「Docker 容器启动即退出 · 排查报告」）、任务信息 3 行 + 运行成本 6 行
+【V9-7-108】前端入口页禁用缓存（2 行改动，改版配套修正；原因：浏览器缓存旧 index.html 会导致前端升级后刷新仍加载旧 JS/CSS，本次已实际复现；决定：仅对兜底返回的 index.html 加 Cache-Control: no-cache，让浏览器每次重新验证入口页，带哈希的 assets 仍走默认缓存策略）：
+main:     """SPA 兜底：static 内文件直接返回，否则回 index.html（深链接/刷新）；入口页禁用缓存，避免前端升级后浏览器仍加载旧 JS。"""   docstring 补充说明
+main:     return FileResponse(STATIC_ROOT / "index.html", headers={"Cache-Control": "no-cache"})   入口页响应头加 no-cache（其余不变）
+操作: 内置浏览器（376px 面板）截图验收——任务详情页：页头（INVESTIGATION 小标 / 标题 / 任务原话 / 绿色「已完成」药丸 / 返回按钮）、执行时间线面板（35 个事件，圆点连线、中文事件名、工具名等宽标签、绿色手册引用行、查看结果折叠）；审批中心页：HUMAN IN THE LOOP 小标 / 标题 / 说明 / 刷新按钮 / 空状态「暂无待审批事项」，侧栏两项、无角标。桌面宽度布局（侧栏 + 四列统计卡）内置浏览器无法呈现，改用系统浏览器打开供用户查看
+操作: 清理乱码测试数据——sqlite 直接删除任务 930188c2（request「???? C ????????」，冒烟测试时 Git Bash 传中文参数产生）及其 run_events / agent_runs 与关联 run 的 evidence / tool_calls / approvals / llm_calls / rag_retrievals / memories 行；任务数 13 → 12
+【验证】ruff check app/main.py（含导入排序）→ All checks passed；系统浏览器已打开 http://127.0.0.1:8000/?v=8（带查询参数绕过旧 index.html 缓存）；7-108 的 no-cache 响应头需重启后端后生效，当前运行中的后端尚未重启
+操作: 用户查看新版后提出：工作台要有三块（统计卡 / 「系统资源趋势」CPU·内存折线图 / 「新建调查任务」），且「最近调查任务放到左侧，单开一个」；询问布局理解与趋势图数据来源 → 用户选定：左列任务列表 + 右侧三块；后端每 5 秒采样存内存环形缓冲 + 新增历史接口
+【V9-7-109】系统指标历史模块 ①/⑥：新建 app/core/metrics_history.py（26 行，获批「后端采样 + 历史接口」；内存环形缓冲，不落库，重启后重新累积）：
+mh: """系统指标历史：后台每 5 秒采样 CPU/内存到内存环形缓冲（保留 30 分钟），供工作台趋势图使用；重启后重新累积。"""   模块说明
+mh: import asyncio   后台循环用
+mh: import time   时间戳用
+mh: from collections import deque   环形缓冲用 deque(maxlen)
+mh: from app.tools.readonly import get_system_metrics   复用只读工具取 CPU/内存
+mh: INTERVAL = 5   采样间隔 5 秒
+mh: KEEP = 30 * 60 // INTERVAL   缓冲容量 360 个点 = 30 分钟
+mh: _points: deque[dict] = deque(maxlen=KEEP)   模块级环形缓冲
+mh: def record() -> None:   采样函数
+mh:     """采样一次并追加到缓冲（含阻塞 1 秒的 CPU 采样，需在线程池中调用）。"""   docstring 提醒阻塞
+mh:     m = get_system_metrics()   取瞬时指标（cpu_percent(interval=1) 阻塞 1 秒）
+mh:     _points.append({"ts": time.time(), "cpu": m["cpu_percent"], "mem": m["memory_percent"]})   追加点
+mh: def history(minutes: int = 30) -> list[dict]:   查询函数
+mh:     """返回最近 minutes 分钟的采样点（按时间升序）。"""   docstring
+mh:     since = time.time() - minutes * 60   截止时间
+mh:     return [p for p in _points if p["ts"] >= since]   过滤窗口内的点
+mh: async def sample_forever() -> None:   后台循环
+mh:     """后台循环采样直到被取消；采样放到线程池，避免阻塞事件循环。"""   docstring
+mh:     while True:   无限循环，由任务取消终止
+mh:         try:   捕获采样异常
+mh:             await asyncio.to_thread(record)   在线程池执行阻塞采样
+mh:         except Exception:  # noqa: BLE001  采样失败不影响服务，下一轮重试   吞掉异常并注明原因
+mh:             pass   继续
+mh:         await asyncio.sleep(INTERVAL)   等待下一轮
+【V9-7-110】接入采样循环（3 行改动，app/main.py lifespan；与已有的 _daily_cleanup 同样用 create_task 启动、finally 中取消）：
+main: from app.core.metrics_history import sample_forever   新增导入（按 isort 顺序放在 app.core.logging 之后）
+main:     metrics = asyncio.create_task(sample_forever())   启动后台采样任务
+main:         metrics.cancel()   服务关闭时取消采样任务
+【V9-7-111】新增历史接口（5 行改动，app/api/routers/system.py；GET /api/v1/system/metrics/history?minutes=30）：
+system: from app.core.metrics_history import history as metrics_history   新增导入（别名避免与函数名冲突）
+system: @router.get("/metrics/history")   路由装饰器
+system: def get_metrics_history(minutes: int = 30) -> list[dict]:   查询参数 minutes，默认 30
+system:     """最近 minutes 分钟的 CPU/内存采样点（内存缓冲，上限 30 分钟）。"""   docstring
+system:     return metrics_history(max(1, min(minutes, 30)))   分钟数夹在 1–30 后查询
+修正 7-109（ruff S110 禁止 except…pass；改为记录告警日志，3 行改动，获批范围内修正）：
+mh: import logging   新增导入
+mh:         except Exception as e:  # noqa: BLE001  采样失败不影响服务，记录后下一轮重试   捕获并取出异常对象
+mh:             logging.getLogger(__name__).warning("metrics sample failed: %s", e)   替换原 pass：写告警日志后继续下一轮
+【验证】ruff check app/ 全部 All checks passed（含 isort）；uv run python 导入 app.main / system 路由成功，并手动调用 record() 一次 → history(30) 返回 1 个点 {cpu: 19.9, mem: 93.1}
+【V9-7-112】前端契约与接口（8 行改动，types.ts 4 行 + api.ts 4 行；对接 7-111 的历史接口）：
+types: export interface MetricPoint {   新增采样点类型
+types:   ts: number   采样时间（Unix 秒）
+types:   cpu: number   CPU 百分比
+types:   mem: number   内存百分比
+types: }   类型结束
+api: import type { Approval, MetricPoint, RunReport, SystemOverview, TaskListResponse, TaskResponse } from './types'   导入加入 MetricPoint
+api: export function getMetricsHistory(minutes = 30): Promise<MetricPoint[]> {   新增历史查询函数，默认 30 分钟
+api:   return request(`/system/metrics/history?minutes=${minutes}`)   请求历史接口
+api: }   函数结束
+【V9-7-113】工作台改为「左任务列表 + 右三块」并加入趋势图（41 行改动，Workbench.vue 脚本 15 行 + 模板 26 行；其余行与 7-105 相同未动）：
+WB: import { createTask, getMetricsHistory, getSystemOverview, listTasks } from '../api'   导入加入历史接口
+WB: import type { MetricPoint, SystemOverview, TaskListItem } from '../types'   导入加入采样点类型
+WB: const history = ref<MetricPoint[]>([])   新增：趋势采样点
+WB: const W = 600   SVG 画布宽（viewBox 单位）
+WB: const H = 160   SVG 画布高
+WB: function linePath(key: 'cpu' | 'mem'): string {   把采样点连成折线路径
+WB:   const pts = history.value   取采样点
+WB:   if (pts.length < 2) return ''   少于 2 个点不画线
+WB:   const t0 = pts[0].ts   首点时间
+WB:   const span = Math.max(1, pts[pts.length - 1].ts - t0)   时间跨度（秒），防除零
+WB:   return pts.map((p, i) => `${i ? 'L' : 'M'}${(((p.ts - t0) / span) * W).toFixed(1)},${(H - (p[key] / 100) * H).toFixed(1)}`).join(' ')   x 按时间比例铺满画布，y 按百分比从底往上
+WB: }   函数结束
+WB: const cpuPath = computed(() => linePath('cpu'))   CPU 折线
+WB: const memPath = computed(() => linePath('mem'))   内存折线
+WB: const cpuArea = computed(() => (cpuPath.value ? `${cpuPath.value} L${W},${H} L0,${H} Z` : ''))   CPU 折线下方的填充区域
+WB:     history.value = await getMetricsHistory()   refresh 中新增：拉取最近 30 分钟采样
+WB:     <div class="wb-grid">   新增：左右两栏网格容器
+WB:       <aside class="wb-left">   新增：左列
+WB:           <div class="section-title"><h2>最近调查任务</h2><span>{{ tasks.length }} 条</span></div>   标题右侧只显示条数（列窄）
+WB:           <p v-if="tasks.length === 0 && !error" class="empty">暂无任务，在右侧输入问题开始第一次调查</p>   空状态文案改为指向右侧
+WB:           <ul v-else class="task-list">   表格改为紧凑列表（左列放不下四列表格）
+WB:             <li v-for="t in tasks" :key="t.id" @click="router.push(`/tasks/${t.id}`)">   列表项可点击
+WB:               <div class="task-row"><span class="status" :class="statusClass(t.status)">{{ statusText(t.status) }}</span><time>{{ fmtTime(t.created_at) }}</time></div>   第一行：状态药丸 + 创建时间
+WB:               <p class="task-req">{{ t.request }}</p>   第二行：任务描述（最多两行）
+WB:               <p class="task-meta">耗时 {{ duration(t.created_at, t.finished_at) }}</p>   第三行：耗时
+WB:             </li>   列表项结束
+WB:           </ul>   列表结束
+WB:       </aside>   左列结束
+WB:       <div class="wb-main">   新增：右侧主区（统计卡 / 趋势图 / 新建任务）
+WB:         <section class="panel chart-panel">   新增：系统资源趋势面板
+WB:           <div class="section-title"><h2>系统资源趋势</h2><span>最近 30 分钟 · {{ history.length }} 个采样点</span></div>   标题 + 采样点数
+WB:           <div class="chart">   图表容器（带横向网格背景）
+WB:             <svg v-if="cpuPath" viewBox="0 0 600 160" preserveAspectRatio="none">   有数据时画 SVG，拉伸填满容器
+WB:               <defs><linearGradient id="cpuFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#4e86df" stop-opacity=".22"/><stop offset="1" stop-color="#4e86df" stop-opacity="0"/></linearGradient></defs>   CPU 区域自上而下渐隐的渐变
+WB:               <path :d="cpuArea" fill="url(#cpuFill)" />   CPU 填充区域
+WB:               <path :d="cpuPath" fill="none" stroke="#4e86df" stroke-width="2.5" vector-effect="non-scaling-stroke" />   CPU 折线（蓝，线宽不随拉伸变化）
+WB:               <path :d="memPath" fill="none" stroke="#27a889" stroke-width="2" vector-effect="non-scaling-stroke" />   内存折线（绿）
+WB:             </svg>   SVG 结束
+WB:             <p v-else class="empty">正在采样，几秒后即可看到趋势…</p>   不足 2 个点时的占位
+WB:             <div class="legend"><span><i class="dot" style="background:#4e86df"></i>CPU</span><span><i class="dot" style="background:#27a889"></i>内存</span></div>   图例
+WB:           </div>   图表容器结束
+WB:         </section>   趋势面板结束
+WB:       </div>   右侧主区结束
+WB:     </div>   两栏网格结束
+【V9-7-114】工作台两栏与趋势图样式（17 行新增，style.css；插在「表格与状态药丸」节之后）：
+style: /* 工作台：左任务列表 + 右侧三块 */   分节注释
+style: .wb-grid { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 16px; align-items: start; }   两栏：320px 左列 + 自适应右列
+style: .wb-left .panel { position: sticky; top: 86px; }   左列面板吸顶（顶栏 66px + 间距）
+style: .task-list { list-style: none; margin: 0; padding: 0; }   列表去默认样式
+style: .task-list li { padding: 10px 6px; border-bottom: 1px solid var(--line); cursor: pointer; transition: background .15s; }   列表项
+style: .task-list li:hover { background: #f7f9fd; }   悬停底色
+style: .task-list li:last-child { border-bottom: none; }   末项去底线
+style: .task-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }   状态药丸与时间两端对齐
+style: .task-row time { font-size: 11px; color: var(--muted); }   时间次要色
+style: .task-req { font-size: 13px; font-weight: 600; margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }   任务描述加粗，最多两行
+style: .task-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }   耗时行
+style: .chart { height: 180px; background: repeating-linear-gradient(to bottom, transparent 0, transparent 43px, #edf1f6 44px); border-bottom: 1px solid var(--line); margin-bottom: 10px; }   图表区：180px 高 + 每 44px 一条横向网格线（设计方案同款）
+style: .chart svg { width: 100%; height: 100%; display: block; }   SVG 拉伸填满
+style: .chart .empty { padding-top: 70px; }   占位文字垂直居中偏上
+style: .legend { display: flex; gap: 15px; font-size: 11px; color: var(--muted); }   图例
+style: .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; }   图例圆点
+style: @media (max-width: 1050px) { .wb-grid { grid-template-columns: 1fr; } .wb-left .panel { position: static; } }   中屏及以下改为单栏，左列不再吸顶
+【验证】npm run build（vue-tsc -b + vite build）→ 通过，2.07 秒；产物 index-BvNgvhC6.css 10.04 kB、index-BDcFu_b2.js 113.66 kB
+操作: 重启后端——StopCommand 停止旧进程 acdungnzmb；后台启动 uv run uvicorn app.main:app --host 127.0.0.1 --port 8000（命令 oxphnbzalc）；约 15 秒后 healthz 200 {db: ok, model: ok, index_chunks: 8}
+【验证】GET /api/v1/system/metrics/history?minutes=30 → 返回采样点 [{ts, cpu: 17.3, mem: 88.1}]（后台采样任务运行中）；GET / 响应头 cache-control: no-cache、content-type: text/html（7-108 生效；注意 curl -I 的 HEAD 请求对 GET 路由返回 405 JSON，需用 GET 查看头）
+操作: 内置浏览器（旧标签已被关闭，新建 side 位置标签）打开 http://127.0.0.1:8000/?v=9 → 新包 index-BDcFu_b2.js；DOM 检查：.wb-grid 两栏、左列 12 条任务、4 张统计卡、趋势图 SVG 3 条 path（CPU 区域 + CPU 线 + 内存线）、「最近 30 分钟 · 11 个采样点」、无错误提示；截图：左列任务卡片（状态药丸/时间/描述/耗时）与趋势图（CPU 蓝色折线 + 渐变区域）+ 新建调查任务卡片渲染正常（窄屏下两栏折叠为单栏）
+操作: 系统浏览器打开 http://127.0.0.1:8000/?v=10 供用户查看桌面宽度布局（左任务列表 + 右三块）
+操作: 用户查看后要求：「最近调查任务」整体移入左侧深色侧边栏（导航下方分组 + 任务数 + 列表），移除主区任务卡片；主区三块铺满；侧栏列表可滚动（flex-1 + overflow-y-auto + min-h-0），底部在线状态不被挤出
+【V9-7-115】侧边栏加入最近任务（App.vue 17 行改动：脚本 9 行 + 模板 8 行；其余行与 7-104 相同）：
+App: // 应用外壳：左侧导航 + 最近任务（可滚动）+ 吸顶栏 + 路由视图；审批角标与任务列表每 5 秒轮询   头注释更新职责
+App: import { useRoute, useRouter } from 'vue-router'   新增 useRouter（点击任务跳转）
+App: import { listApprovals, listTasks } from './api'   新增任务列表接口
+App: import { statusClass, statusText } from './ui'   新增状态文案/样式类
+App: import type { TaskListItem } from './types'   新增任务列表类型
+App: const router = useRouter()   路由实例
+App: const tasks = ref<TaskListItem[]>([])   侧栏任务列表数据
+App: async function refreshSide() {   刷新函数改名（原 refreshBadge），同时刷角标与任务列表
+App:   try { tasks.value = (await listTasks()).items } catch { /* 任务列表拉取失败时保留上次数据 */ }   拉任务列表；失败不清空
+App:   refreshSide()   挂载时调用改名
+App:   timer = window.setInterval(refreshSide, 5000)   轮询改名
+App:         <div class="nav-label side-tasks-label">最近调查任务<b>{{ tasks.length }}</b></div>   导航下方新增分组标题 + 任务数
+App:         <ul class="side-tasks">   任务列表（可滚动区域）
+App:           <li v-if="tasks.length === 0" class="side-empty">暂无任务</li>   空状态
+App:           <li v-for="t in tasks" :key="t.id" @click="router.push(`/tasks/${t.id}`)">   任务项，点击进详情
+App:             <span class="status" :class="statusClass(t.status)">{{ statusText(t.status) }}</span>   状态药丸
+App:             <span class="side-req">{{ t.request }}</span>   任务描述（最多两行）
+App:           </li>   任务项结束
+App:         </ul>   列表结束
+【V9-7-116】主区移除任务卡片并铺满（Workbench.vue 3 处改动：1 行导入 + 删除 17 行左列/两栏模板 + 删除 2 行容器闭合；统计卡/趋势图/新建任务三块成为 main 直接子元素，自动铺满 .content 宽度）：
+WB: import { pct } from '../ui'   导入只保留 pct（duration/fmtTime/statusClass/statusText 随左列删除而不再使用）
+WB: 删除 <div class="wb-grid"> / <aside class="wb-left"> / <section class="panel tasks"> … </section> / </aside> / <div class="wb-main">   移除两栏容器与主区任务卡片（17 行）
+WB: 删除 </div> / </div>（wb-main 与 wb-grid 的闭合）   容器闭合同步删除（2 行）
+【V9-7-117】侧边栏任务列表样式（11 行新增 + 2 行删除 + 1 行改动，style.css；替换 7-114 的两栏样式）：
+style: /* 侧边栏：导航 + 可滚动的最近任务列表 */   分节注释（替换原「工作台：左任务列表 + 右侧三块」）
+style: .nav { display: flex; flex-direction: column; flex: 1; min-height: 0; }   新增：导航区改为纵向弹性容器，占满侧栏剩余高度
+style: .side-tasks-label { display: flex; justify-content: space-between; align-items: center; }   分组标题与任务数两端对齐
+style: .side-tasks-label b { color: #8fa2bc; font-size: 10px; font-weight: 600; }   任务数次级色
+style: .side-tasks { flex: 1; min-height: 0; overflow-y: auto; list-style: none; margin: 0; padding: 0 4px 12px; }   列表占满剩余空间并可滚动（min-h-0 防止被内容撑开）
+style: .side-tasks li { padding: 8px; border-radius: 8px; cursor: pointer; margin: 2px 0; }   任务项
+style: .side-tasks li:hover { background: #203653; }   悬停高亮（与导航项同色）
+style: .side-tasks .status { font-size: 10px; padding: 0 6px; }   深色侧栏上的状态药丸缩小一号
+style: .side-req { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 12px; line-height: 1.4; color: #c7d3e4; margin-top: 4px; }   任务描述浅色、最多两行
+style: .side-empty { color: #7488a4; font-size: 12px; cursor: default; }   空状态文字
+style: .side-empty:hover { background: none; }   空状态不响应悬停
+style: 删除 .wb-grid / .wb-left .panel / .task-list 系列 / .task-row / .task-req / .task-meta（10 行）及 @media … .wb-grid 规则（1 行）   两栏布局样式不再使用
+style: .chart / .chart svg / .chart .empty / .legend / .dot   保留（趋势图仍在主区）
+【验证】npm run build → 通过，2.60 秒；产物 index-R7hunLoM.css 9.95 kB、index-0PeiFFPL.js 113.35 kB
+【验证】内置浏览器打开 http://127.0.0.1:8000/?v=11（新包 index-0PeiFFPL.js）DOM 检查：侧栏 .side-tasks 12 条、分组标题「最近调查任务 12」、列表 computed overflow-y=auto / flex-grow=1 / min-height=0px、.nav flex-grow=1、.side-bottom 存在；主区无 .wb-grid、无任务卡片，4 张统计卡宽度 331px = 内容区宽度（铺满），趋势图 SVG 存在，无错误提示
+操作: 尝试用 Computer Use 截取系统浏览器窗口做桌面宽度目视检查——list_apps 中 chrome.exe 无可见窗口，get_app_state 返回 window_restore_timeout（窗口最小化/不可恢复），按规则不重试，改由用户在系统浏览器中查看；已用 start 打开 http://127.0.0.1:8000/?v=12
+操作: 用户要求「最近调查任务要参考审批中心，点击之后在右方展示出来」→ 理解为：与「审批中心」同样做成侧栏导航项（带数量角标），点击后右侧主区显示任务列表页（表格，点某条进详情），侧栏不再直接铺列表；按此实施
+【V9-7-118】新增任务列表路由（2 行改动，router.ts）：
+router: import TaskList from './views/TaskList.vue'   引入列表页组件
+router:     { path: '/tasks', component: TaskList },   注册 /tasks（排在 /tasks/:id 之前，静态路径优先匹配）
+【V9-7-119】新建任务列表页 TaskList.vue（44 行；页头 + 任务表格，交互与审批中心一致：进入即拉取、每 5 秒刷新、点行进详情）：
+TL: <script setup lang="ts">   脚本块开始
+TL: import { onMounted, onUnmounted, ref } from 'vue'   响应式与生命周期
+TL: import { useRouter } from 'vue-router'   行点击跳转
+TL: import { listTasks } from '../api'   任务列表接口
+TL: import { duration, fmtTime, statusClass, statusText } from '../ui'   界面辅助函数
+TL: import type { TaskListItem } from '../types'   类型
+TL: const router = useRouter()   路由实例
+TL: const tasks = ref<TaskListItem[]>([])   任务列表
+TL: const error = ref('')   错误信息
+TL: let timer: number | undefined   轮询句柄
+TL: async function refresh() {   刷新函数
+TL:   try {   开始
+TL:     tasks.value = (await listTasks()).items   拉取最近任务
+TL:     error.value = ''   清错误
+TL:   } catch (e) {   捕获
+TL:     error.value = `接口请求失败：${e}`   显示错误
+TL:   }   结束
+TL: }   函数结束
+TL: onMounted(() => {   挂载
+TL:   refresh()   首次刷新
+TL:   timer = window.setInterval(refresh, 5000)   5 秒轮询
+TL: })   结束
+TL: onUnmounted(() => window.clearInterval(timer))   卸载清理
+TL: </script>   脚本结束
+TL: <template>   模板开始
+TL:   <main class="content task-list-page">   内容区
+TL:     <div class="page-head">   页头
+TL:       <div><div class="eyebrow">INVESTIGATIONS</div><h1>最近调查任务</h1><div class="sub">共 {{ tasks.length }} 条，每 5 秒自动刷新；点击任意任务查看执行时间线与报告。</div></div>   小标 + 标题 + 说明
+TL:       <div class="actions"><router-link class="btn primary" to="/">✧ 新建调查任务</router-link></div>   右侧「新建调查任务」按钮（回工作台）
+TL:     </div>   页头结束
+TL:     <p v-if="error" class="error">{{ error }}</p>   错误提示条
+TL:     <section class="panel">   列表面板
+TL:       <p v-if="tasks.length === 0 && !error" class="empty">暂无任务，回到工作台输入问题开始第一次调查</p>   空状态
+TL:       <table v-else class="table">   任务表格
+TL:         <thead><tr><th>任务</th><th>状态</th><th>创建时间</th><th>执行耗时</th></tr></thead>   表头
+TL:         <tbody>   表体
+TL:           <tr v-for="t in tasks" :key="t.id" @click="router.push(`/tasks/${t.id}`)">   行可点击
+TL:             <td class="req">{{ t.request }}</td>   任务描述
+TL:             <td><span class="status" :class="statusClass(t.status)">{{ statusText(t.status) }}</span></td>   状态药丸
+TL:             <td class="muted">{{ fmtTime(t.created_at) }}</td>   创建时间
+TL:             <td class="muted">{{ duration(t.created_at, t.finished_at) }}</td>   执行耗时
+TL:           </tr>   行结束
+TL:         </tbody>   表体结束
+TL:       </table>   表格结束
+TL:     </section>   面板结束
+TL:   </main>   内容区结束
+TL: </template>   模板结束
+【V9-7-120】侧栏「最近调查任务」改为导航项（App.vue 5 行改动 + 删除 9 行；其余与 7-115 相同）：
+App: // 应用外壳：左侧导航（工作台 / 审批中心 / 最近调查任务）+ 吸顶栏 + 路由视图；审批角标与任务数每 5 秒轮询   头注释更新
+App: 删除 import { statusClass, statusText } from './ui'   侧栏不再渲染状态药丸，导入移除
+App: const title = computed(() => (route.path === '/approvals' ? '审批中心' : route.path === '/tasks' ? '最近调查任务' : onTask.value ? '任务详情' : '工作台'))   顶栏标题增加 /tasks 分支
+App:         <router-link to="/tasks" class="nav-link" :class="{ active: route.path === '/tasks' }"><span class="ico">☷</span>最近调查任务<span v-if="tasks.length" class="badge info">{{ tasks.length }}</span></router-link>   新增导航项（图标 + 文字 + 数量角标），与审批中心同构
+App: 删除 <div class="nav-label side-tasks-label">…</div> 与 <ul class="side-tasks">…</ul>（9 行）   侧栏内联任务列表移除
+【V9-7-121】样式收尾（style.css 2 行改动 + 删除 10 行）：
+style: /* 侧边栏导航 */   分节注释更新
+style: .badge.info { background: #2f5fa8; }   任务数角标用蓝色（与审批中心的琥珀色区分）
+style: 删除 .side-tasks-label / .side-tasks / .side-tasks li(:hover) / .side-tasks .status / .side-req / .side-empty(:hover)（10 行）   侧栏列表样式不再使用；.nav 纵向 flex 规则保留
+style: .table td.muted { white-space: nowrap; }   补充（1 行）：创建时间/耗时列不换行（窄屏下原先折成两行）
+【验证】npm run build → 通过，4.41 秒（加 nowrap 后重建）；产物 index-44hosnre.css、index-Cf_3-b3A.js 114.86 kB
+【验证】内置浏览器打开 /tasks?v=13（新包 index-Cf_3-b3A.js）：h1「最近调查任务」、面包屑「Workspace / 最近调查任务」、表格 12 行且首行状态「已完成」、侧栏导航项「最近调查任务 12」处于 active、侧栏内联列表已不存在、无错误提示；截图确认列表页渲染（窄屏下时间列已不折行）
+操作: 系统浏览器打开 http://127.0.0.1:8000/tasks?v=14 供用户查看；侧栏「最近调查任务」点击即进入该页
