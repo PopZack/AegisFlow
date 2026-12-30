@@ -5334,3 +5334,22 @@ llm:             tool_calls = [ChatCompletionMessageToolCall(id=c["id"], type="f
 【验证】ruff 通过；venv python 直接构造 ChatCompletionMessageToolCall(id, type="function", function=Function(...)) → model_dump 正常
 操作: 再次重启后端（停 spzbfeottn，后台启动 zsmwkimhti，约 105 秒就绪）；真实冒烟——POST 任务「查看 C 盘剩余空间，一句话说明」(d10d50b1) → SSE 事件统计：llm_delta 39 条（思考流首条 +6.7s「我来检查各个磁盘分区的使用情况…」）、assistant_message 5、tool_called 7、step_started 3、report 流首条 +19.5s（共 363 字）、task_completed；+26.1s 完成，报告以「# C 盘空间检查报告 / ## 结论」开头；落库统计：llm_delta 0 条（瞬时事件不落库 ✓），assistant_message 5 条（回放可见）
 操作: 内置浏览器打开 /tasks/d10d50b1?…?v=20（新包 index-BC2EtFsG.js）回放验证：进度条 100%、计划 3 条全 ✓、步骤 3/3 已完成（绿色圆点）、思考块 5 个（折叠为「思考 · N 字」）、工具卡 7 张（「检查磁盘占用 path=C: 完成」）、系统事件折叠「系统事件（7）」、报告已渲染；截图确认页头 / 进度条 / 计划清单 / 步骤卡样式正常。首轮冒烟失败任务 83e36007 保留在列表中（状态「失败」）
+操作: 按指示提交推送——git add -A（含 static 新产物 index-BC2EtFsG.js / index-CGRbo9NM.css，旧产物删除）→ commit abf19e4「任务详情改为流式思考 + 关键事件（…）、流程日志 7-123～7-130」→ push d3abf3b..abf19e4 main -> main 成功（本条记录在下次提交入库）
+操作: 提交后发现后端进程 zsmwkimhti 已被终止（healthz 无响应；日志显示其曾正常处理用户自行创建的任务 422b4ba3 与取消测试 rt-71ecb9ab），重新后台启动后端（命令 jgmtenlyhj，约 2 分钟就绪）
+【验证】重启后 healthz 200 {db: ok, model: ok, index_chunks 8}（约 100 秒就绪）
+操作: 用户要求改 README——先看 GitHub 上别人怎么写，再用大白话重写（不要 AI 味、不用英文专业术语解释），改完直接提交推送
+操作: 调研——WebSearch「GitHub 中文开源项目 README 写得好」+ WebFetch NextChat 与 ip2region 两个项目主页；结论：好 README 首屏十秒内讲清「是什么 / 解决什么 / 长什么样」，接着给可复制的运行命令，再往后才是原理与配置；NextChat 首屏整屏赞助商广告属反例；ip2region 中文版是典型大白话风格
+【V9-7-131】README 大白话重写（文档 117 行，替换原 72 行；非代码，按章节记录）：
+readme: 标题 + 三句话：装在自己电脑上的 AI 管家、你说一句话它去查、只看不改且风险操作要你批准   首屏回答「是什么、解决什么、安不安全」
+readme: ## 它是怎么干活的   五步流程（提问 → 翻手册 → 列计划逐步查 → 页面实时显示可停止 → 写报告注明依据）
+readme: ## 界面里有什么   工作台 / 最近调查任务 / 审批中心三个页面各一句
+readme: ## 跑起来   需要准备（Windows、Python 3.12+、uv、大模型接口）；三条命令；首次启动慢的原因与 healthz 检查；Docker 方式
+readme: ## 可以改的配置   .env 常用项表格（密钥 / 接口地址 / 模型 / 价格 / 最大步数 / 访问口令）+ 三个不常动项（额度上限、最长秒数、数据库位置）
+readme: ## 给它加"经验"   docs/manual 放 Markdown 手册即可生效；增量读取；任务完成后记经验 30 天过期
+readme: ## 数据和升级   单文件 SQLite 数据库；启动前自动备份 7 份；alembic 升级命令；旧库自动补字段
+readme: ## 跑测试   模拟场景测试与全量测试两条命令及耗时说明
+readme: ## 目录说明   每个目录一句大白话（去掉 LangGraph / RAG / Provider / Harness 等术语）
+readme: ## 接口   七个接口的中文说明表（审批路径修正为 /api/v1/approvals/{id}/decision，原 README 误写为 /approve）；APP_TOKEN 用法
+readme: ## 要注意的   数据真实但结论由模型生成需自行核对；只读不改
+readme: 删除原「架构」节（LangGraph / ReAct / Harness / MCP / Skill / RAG / Memory / Trace 术语堆砌）   改为「它是怎么干活的」与「目录说明」用大白话覆盖
+操作: 按指示提交推送——git add README.md → commit 05c0747「README 大白话重写（…）、修正审批接口路径」→ push abf19e4..05c0747 main -> main 成功（本条与 7-131 记录在下次提交入库）
